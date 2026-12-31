@@ -4,11 +4,12 @@ import { OSU } from '../core/numbers';
 import { EDIT, FORM } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import { el, eventTime } from './dom';
+import { ICON } from './look';
+import { Rail } from './slider';
 
 const svg = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 const UNDO = svg('M9 5L4.5 9.5 9 14M5 9.500h9a5.500 5.500 0 0 1 0 11h-3');
 const REDO = svg('M15 5l4.500 4.500L15 14M19 9.500h-9a5.500 5.500 0 0 0 0 11h3');
-export const SLIDERS = svg('M4 7h8M18 7h2M4 17h2M12 17h8M15 4.500v5M9 14.500v5');
 
 function button(cls = '', text = ''): HTMLButtonElement {
   const b = el('button', cls, text) as HTMLButtonElement;
@@ -73,7 +74,7 @@ export function showWritten(at: Element | null): void {
   const copy = el('div', '', at.value.slice(0, at.selectionEnd) + '|');
   Object.assign(copy.style, { font, padding, border, overflowWrap, width: `${at.offsetWidth}px`, position: 'absolute', visibility: 'hidden', whiteSpace: 'pre-wrap' });
   at.after(copy);
-  const bottom = at.getBoundingClientRect().top + copy.offsetHeight;
+  const bottom = at.getBoundingClientRect().top + copy.offsetHeight + parseFloat(getComputedStyle(at.closest('.field')!).scrollMarginBottom);
   const line = parseFloat(getComputedStyle(copy).lineHeight) + 2 * parseFloat(getComputedStyle(copy).paddingTop);
   copy.remove();
   const seen = box.getBoundingClientRect();
@@ -202,9 +203,10 @@ export interface NumberSource {
 export const oneDigit = (v: number): string => (Number.isInteger(Math.round(v * 1e6) / 1e5) ? v.toFixed(1) : String(v));
 
 export class NumberField {
-  readonly root = el('div', 'number');
+  readonly root = el('div', 'number panel');
   private readonly value = el('strong');
   private readonly track = el('div', 'track');
+  private readonly rail = new Rail(true);
   private readonly back: Back;
 
   constructor(label: string, private readonly from: NumberSource, private readonly after: () => void) {
@@ -221,7 +223,7 @@ export class NumberField {
     plus.setAttribute('aria-label', `${label} +`);
     this.steps(minus, -1);
     this.steps(plus, 1);
-    this.track.append(el('i'), el('u'), el('b'));
+    this.track.append(this.rail.root);
     this.slide();
     const line = el('div', 'line');
     line.append(minus, this.track, plus);
@@ -243,9 +245,8 @@ export class NumberField {
     this.value.textContent = oneDigit(value);
     this.root.classList.toggle('changed', changed);
     this.back.show(changed, oneDigit(original));
-    const at = (v: number): string => `${(Math.min(OSU.maxDifficulty, Math.max(0, v)) / OSU.maxDifficulty) * 100}%`;
-    (this.track.children[1] as HTMLElement).style.left = at(original);
-    (this.track.children[2] as HTMLElement).style.left = at(value);
+    const at = (v: number): number => Math.min(OSU.maxDifficulty, Math.max(0, v)) / OSU.maxDifficulty;
+    this.rail.show(at(value), at(original));
   }
 
   /** One step when a finger is lifted where it landed, also after a short smear; from half to half while it is held. */
@@ -362,7 +363,7 @@ export class NumberField {
 
 /** One row of chips, 4K to 10K. The one of the file (or of the source) has a dot, so a tap on it is the way back. */
 export class KeyChips {
-  readonly root = el('div', 'field keys');
+  readonly root = el('div', 'field keys panel');
   private readonly note = el('em');
   private readonly chips: HTMLButtonElement[] = [];
 
@@ -381,15 +382,19 @@ export class KeyChips {
     }
     this.root.append(head, line);
   }
-  /** `why` they cannot be used, or else a `note` */
-  show(value: number, original: number, why = '', note = ''): void {
-    this.note.textContent = why || note;
-    this.root.classList.toggle('changed', value !== original);
+  /** `original` = the one with the dot, null = none has it. `why` they cannot be used: only a lock shows it. Or else a `note` */
+  show(value: number, original: number | null, why = '', note = ''): void {
+    this.note.innerHTML = why ? ICON.lock : '';
+    if (why) {
+      this.note.setAttribute('role', 'img');
+      this.note.setAttribute('aria-label', why);
+    } else this.note.textContent = note;
+    this.root.classList.toggle('changed', original !== null && value !== original);
     this.chips.forEach((b, i) => {
       const k = OSU.editableKeys.min + i;
       b.disabled = why !== '';
       b.classList.toggle('on', k === value);
-      b.classList.toggle('file', k === original && value !== original);
+      b.classList.toggle('file', k === original);
       b.setAttribute('aria-pressed', String(k === value));
     });
   }

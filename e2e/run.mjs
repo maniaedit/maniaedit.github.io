@@ -66,7 +66,7 @@ run('export: an ordinary page downloads the .osz and says no more than that it h
   assert.strictEqual(await stateText(c.page), '저장 시작함'); assert.strictEqual(d.suggestedFilename(), 'made-up set-edit.osz');
   const bytes = new Uint8Array(readFileSync(await d.path())); assert.strictEqual(zip.openOsz(bytes).difficulties[0].doc.chart.notes.length, OBJECTS.length + 1);
   assert.match(await c.page.evaluate(() => window.__log.export), /^started \d+ B$/);
-  assert.match(await c.page.locator('#sheetFacts').innerText(), /^lazer/);
+  assert.strictEqual(await c.page.locator('#sheetFacts').innerText(), '', 'nothing is wrong, so nothing is said');
 });
 run('export: a host that refuses .osz takes the same bytes as .zip', { host: 'allowlist' }, async c => {
   await start(c); await c.T.tapAt(2, 1200); await exportNow(c.page);
@@ -99,12 +99,14 @@ run('a note with a hitsound, deleted and tapped back in, is exported with it; as
   const [a, b] = (await saved(page)).map(f => lines(zip.readEntry(zip.openOsz(Uint8Array.from(f.bytes)).zip.entries[0])));
   assert(a.includes('475,192,1000,5,8,2:3:1:70:clap.wav')); assert(b.includes('475,192,1000,132,8,1400:2:3:1:70:clap.wav'));
 });
+/** The set under another title: that is what the first screen shows. */
+const titled = title => Buffer.from(zip.writeZip(null, new Map(), zip.openOsz(set.bytes).zip.entries.map(e => ({ name: e.name, data: /\.osu$/.test(e.name) ? new TextEncoder().encode(new TextDecoder().decode(zip.readEntry(e)).replace('TitleUnicode:지어낸 곡', `TitleUnicode:${title}`)) : zip.readEntry(e) }))));
 run('edits of other files are never thrown away: a fifth and sixth file only push out what has none', {}, async c => {
-  const { page, T } = c, small = async name => { await page.setInputFiles('#file', { name, mimeType: '', buffer: Buffer.from(set.bytes) }); await page.waitForSelector('#list.on'); }, home = async () => { await page.locator('#listBack').tap(); await sleep(250); };
+  const { page, T } = c, small = async name => { await page.setInputFiles('#file', { name, mimeType: '', buffer: titled(name.replace('.osz', '')) }); await page.waitForSelector('#list.on'); }, home = async () => { await page.locator('#listBack').tap(); await sleep(250); };
   for (let i = 1; i <= 5; i++) { await small(`e${i}.osz`); await openChart(page); await T.tapAt(3, 1200); await page.locator('#workBack').tap(); await sleep(420); await home(); }
   for (const n of ['look1.osz', 'look2.osz']) { await small(n); await sleep(420); await home(); }
-  assert.deepStrictEqual((await page.locator('#kept .item b').allInnerTexts()).sort(), ['e1.osz', 'e2.osz', 'e3.osz', 'e4.osz', 'e5.osz', 'look2.osz']);
-  await page.locator('#kept .item', { hasText: 'e1.osz' }).tap(); await page.waitForSelector('#work.on'); assert.strictEqual((await T.notes()).length, OBJECTS.length + 1);
+  assert.deepStrictEqual((await page.locator('#kept .item b').allInnerTexts()).sort(), ['e1', 'e2', 'e3', 'e4', 'e5', 'look2']);
+  await page.locator('#kept .item', { hasText: 'e1' }).tap(); await page.waitForSelector('#work.on'); assert.strictEqual((await T.notes()).length, OBJECTS.length + 1);
 });
 
 run('slow pinches zoom like the fingers and write nothing', {}, async c => {
@@ -172,13 +174,13 @@ run('play, seek, stop here and stop back; touches while playing write nothing; t
 });
 run('the wait moves only the picture and is not in the file; speed and tick switch while playing; the song ends by itself', { host: 'saves' }, async c => {
   const { page, T } = c;
-  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#work .speaker'); const track = page.locator('#sound .line .track');
+  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#work [data-sound]'); const track = page.locator('#sound .line .track');
   const b = await track.boundingBox(); await T.drag(b.x + 10, b.y + 24, b.x + b.width + 16, b.y + 24);
   // how far the drawn time is behind the song time of the sound (whole frames and audio blocks make it a little uneven)
   const lag = () => page.evaluate(async () => { const w = window.__app.work, all = []; for (let i = 0; i < 21; i++) { await new Promise(requestAnimationFrame); all.push(w.player.clock.songTime(window.__audio.now()) - w.playTime); } return all.sort((a, b) => a - b)[10]; });
   await sleep(600); const max = await lag(); assert(Math.abs(max - 800) < 30, `the picture is ${max} ms behind at the right end`);
   await T.drag(b.x + b.width - 1, b.y + 24, b.x - 20, b.y + 24); await sleep(300); const min = await lag(); assert(Math.abs(min) < 30, `${min} ms at the left end`);
-  await T.tapEl('#work .speaker'); await T.tapEl('#sv'); for (let i = 0; i < 3; i++) await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.3/); const fast = await page.locator('#faster').boundingBox(); await T.tap(fast.x + 20, fast.y + 20, 700); assert.match(await page.locator('#speed').innerText(), /^1[0-3]\.0/); await T.tapEl('#tick');
+  await T.tapEl('#work [data-sound]'); await T.tapEl('#sv'); for (let i = 0; i < 3; i++) await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.3/); const fast = await page.locator('#faster').boundingBox(); await T.tap(fast.x + 20, fast.y + 20, 700); assert.match(await page.locator('#speed').innerText(), /^1[0-3]\.0/); await T.tapEl('#tick');
   const st = await page.locator('#strip').boundingBox(); await T.tap(st.x + 384 - 34, st.y + 22); await sleep(1800); assert.strictEqual((await T.state()).mode, 'edit', 'ended');
   await exportNow(page); const [f] = await saved(page); assert(Buffer.from(f.bytes).equals(Buffer.from(set.bytes)));
 });
@@ -272,7 +274,7 @@ run('a set without its sound still edits and plays', {}, async c => {
 run('edits are kept: closing the page right after an edit, then "이어서" goes on at the same place', {}, async c => {
   const { page, T, context } = c; await start(c); await T.goTo(6000); await T.tapAt(3, 6300); await T.tapAt(5, 6300); const notes = await T.notes();
   await page.close({ runBeforeUnload: false }); const d = await open(browser, { context }); await d.page.waitForSelector('#kept .item');
-  assert.match(await d.page.locator('#kept .item small').innerText(), /^\+2 −0/); await d.page.locator('#kept .item').tap(); await d.page.waitForSelector('#work.on'); await sleep(200);
+  assert.match(await d.page.locator('#kept .item').innerText(), /^지어낸 곡\s+아무개\s+\d+\/\d+ \d\d:\d\d$/); await d.page.locator('#kept .item').tap(); await d.page.waitForSelector('#work.on'); await sleep(200);
   assert.deepStrictEqual(await d.T.notes(), notes); assert.strictEqual((await d.T.settle()).line, 6000); assert.deepStrictEqual(d.errors, []);
   assert.strictEqual(await d.page.locator('#badges [data-unkept]').innerText(), '');
 });
@@ -304,6 +306,8 @@ run('storage refused: says so, never claims to have kept anything', {}, async c 
   await c.page.reload(); await sleep(200); assert.strictEqual(await c.page.locator('#home [data-unkept]').innerText(), '이 화면을 닫으면 사라짐');
   await start(c); await c.T.tapAt(3, 1200); await sleep(1200); assert.strictEqual(await c.page.locator('#badges [data-unkept]').innerText(), '이 화면을 닫으면 사라짐');
   await c.page.locator('#work [data-report]').tap(); const t = await c.page.locator('#reportText').inputValue(); assert.match(t, /storage refused · writes 0 ok/);
+  await sleep(420); await c.page.locator('#reportClose').tap(); await sleep(420); await c.page.locator('#workBack').tap(); await sleep(420); await c.page.locator('#listBack').tap(); await sleep(420);
+  assert.strictEqual(await c.page.locator('#kept .item').count(), 1, 'the way back to what is only here'); await c.page.locator('#kept .open').tap(); await c.page.waitForSelector('#list.on'); await sleep(420); await openChart(c.page); assert((await c.T.notes()).includes('3:1200'));
 });
 run('storage that breaks later (full) says so too', {}, async c => {
   await start(c); await sleep(200); await c.page.evaluate(() => { IDBObjectStore.prototype.put = () => { throw new DOMException('full', 'QuotaExceededError'); }; });

@@ -187,6 +187,20 @@ export const PICTURE = {
   quality: 0.8,
 } as const;
 
+/** The screens around the editor. Their colours and sizes are in look.css. */
+export const LOOK = {
+  /** the slide in of a screen is over after this, ms; rows after the so-manyth come together with it */
+  enterMs: 900,
+  enterRows: 10,
+  /** a row of the export list leans by so many px at most: a high one would run into its own words */
+  leanPx: 20,
+  leanTan: 0.2,
+  /** star colours from here on are too dark for the glowing edge of a row */
+  darkFrom: 7.2,
+  /** the rating on light colours: full black, for lazer's weaker one is hard to read this small */
+  starInk: '#000',
+} as const;
+
 export const EXPORT = {
   suffix: '-edit',
   /** the host may take a minute to say whether files can be saved */
@@ -202,6 +216,8 @@ export const LOG = { maxErrors: 8, maxFrames: 1200, slowFrameMs: 25 } as const;
 
 /** The built-in practice song: everything in it is computed. */
 export const DEMO = {
+  /** what its keys begin with */
+  key: 'practice-',
   sampleRate: 22_050,
   leadMs: 1000,
   bpm: [150, 180],

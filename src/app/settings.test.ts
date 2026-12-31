@@ -114,13 +114,11 @@ describe('settings of a difficulty', () => {
     expect(['ας', '100 μs', 'NORMAL', 'normal?'].map(n => song.checkName(n))).toEqual(['taken', 'taken', 'taken', 'taken']);
     expect([song.nameOf(2), song.checkName('straße'), song.export() === song.bytes]).toEqual(['Normal', null, true]);
   });
-  it('two of one name in the file are told of, stay as they are and can be told apart', () => {
+  it('two of one name in the file stay as they are and can be told apart', () => {
     const song = new Song('x', pack({ '1.osu': sampleOsu(), '2.osu': sampleOsu({ objects: [] }) }), 'k');
-    expect(song.sameNames).toEqual(['7K Test']);
     expect(song.settings(0)!.set('hp', 1)).toBeNull();
     expect(Object.keys(files(song.export()))).toEqual(['1.osu', '2.osu']);
     song.settings(1)!.set('name', 'other');
-    expect(song.sameNames).toEqual([]);
     expect(song.settings(1)!.reset('name')).toBeNull();
     // files that did not have the name of osu! keep theirs
     song.settings(1)!.set('name', 'other');

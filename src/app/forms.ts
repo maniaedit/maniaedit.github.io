@@ -2,9 +2,11 @@
 import { OSU } from '../core/numbers';
 import { FORM } from '../data/config';
 import { FIELD, PROBLEM, READ_ONLY, TEXT } from '../data/text.ko';
-import { $, BACK, el, guardDoubleTap } from '../view/dom';
+import { $, el, guardDoubleTap } from '../view/dom';
 import { KeyChips, NumberField, TextField, type TextSource } from '../view/fields';
+import { backButton, face, ICON } from '../view/look';
 import { clockText, parseClock } from './notes';
+import { factsOf } from './rows';
 import { type ChartValues, romanised, type Settings, type SongValues, type Values } from './settings';
 import type { Song } from './song';
 
@@ -93,15 +95,14 @@ export class Forms {
 
   constructor(private readonly on: FormsOn) {
     for (const [id, head] of [['setup', TEXT.setup], ['info', TEXT.info], ['make', TEXT.make]] as const) {
-      $(`${id}Back`).innerHTML = BACK;
-      $(`${id}Back`).setAttribute('aria-label', TEXT.back);
+      backButton($(`${id}Back`), TEXT.back);
       $(`${id}Back`).addEventListener('click', () => on.back(id === 'setup' ? this.index : undefined));
-      $(`${id}Head`).textContent = head;
+      $(id).querySelector('h1')!.textContent = head;
     }
-    $('setupRemove').textContent = TEXT.remove;
-    $('setupCopy').textContent = TEXT.copy;
-    $('setupOpen').textContent = TEXT.openChart;
-    $('makeGo').textContent = TEXT.makeNow;
+    face($('setupRemove'), ICON.remove, TEXT.remove);
+    face($('setupCopy'), ICON.copy, TEXT.copy);
+    face($('setupOpen'), ICON.edit, TEXT.openChart);
+    face($('makeGo'), ICON.make, TEXT.makeNow);
     $('setupOpen').addEventListener('click', () => on.open(this.index));
     $('setupCopy').addEventListener('click', () => this.openMake(this.song, 'copy', this.index));
     $('setupRemove').addEventListener('click', () => {
@@ -126,12 +127,14 @@ export class Forms {
     const box = $('setupFields');
     const edited = (): void => this.on.edited();
     const name = new TextField(FIELD.name, nameOf(settings), edited);
+    name.root.classList.add('panel');
     const numbers = (['hp', 'od'] as const).map(f =>
       new NumberField(FIELD[f], { get: () => settings.get(f), set: v => void settings.set(f, v), reset: () => void settings.reset(f) }, edited));
     const chips = new KeyChips(FIELD.keys, k => this.chooseKeys(k, showKeys));
     const showKeys = (): void => {
       const { value, original } = song.keys(index);
-      chips.show(value, original, song.canSetKeys(index) ? '' : this.whyNoKeys(value));
+      chips.show(value, original, song.canSetKeys(index) ? '' : this.whyNoKeys());
+      $('setupFacts').textContent = `${value}K  ·  ${factsOf(song, index)}`;
     };
     showKeys();
     for (const f of [name, ...numbers]) f.show();
@@ -141,11 +144,9 @@ export class Forms {
     $<HTMLButtonElement>('setupCopy').disabled = !song.canCopy(index);
     this.on.go('setup');
   }
-  private whyNoKeys(keys: number): string {
+  private whyNoKeys(): string {
     const doc = this.song.difficulties.find(d => d.entry.index === this.index)!.doc!;
-    const { min, max } = OSU.editableKeys;
-    const why = doc.readOnly[0] ? READ_ONLY[doc.readOnly[0]] : `${TEXT.uneditable} ${doc.issues.length}`;
-    return keys < min || keys > max ? `${keys}K  ·  ${why}` : why;
+    return doc.readOnly[0] ? READ_ONLY[doc.readOnly[0]] : `${TEXT.uneditable} ${doc.issues.length}`;
   }
   private chooseKeys(keys: number, show: () => void): void {
     const { song, index } = this;
@@ -186,7 +187,13 @@ export class Forms {
     const pair = el('div', 'pair');
     pair.append(creator, source);
     const left = song.leftAlone.length;
-    $('infoFields').replaceChildren(...(left ? [el('p', 'warn', `${TEXT.leftAlone} ${left}`)] : []), p, a, ra, t, rt, pair, tags);
+    // upright, for long texts are read and written here
+    const panel = (...inside: HTMLElement[]): HTMLElement => {
+      const e = el('div', 'panel upright');
+      e.append(...inside);
+      return e;
+    };
+    $('infoFields').replaceChildren(...(left ? [el('p', 'warn', `${TEXT.leftAlone} ${left}`)] : []), panel(p), panel(a, ra), panel(t, rt), panel(pair, tags));
     $('infoFields').scrollTop = 0;
     this.on.go('info');
     for (const f of fields) f.fit();
@@ -202,9 +209,10 @@ export class Forms {
     const last = song.place?.index;
     this.source = source ?? (last !== undefined && all.includes(last) ? last : (all.find(i => song.isMania(i)) ?? all[0]!));
 
-    const kinds = el('div', 'line two');
+    const kinds = el('div', 'line two panel');
     for (const [k, label] of [['blank', TEXT.blank], ['copy', TEXT.copy]] as const) {
-      const b = el('button', '', label);
+      const b = el('button');
+      b.append(el('i', '', label));
       b.dataset.kind = k;
       b.addEventListener('click', () => {
         this.kind = k;
@@ -224,7 +232,7 @@ export class Forms {
       this.source = Number(pick.value);
       this.showMake();
     });
-    const from = el('div', 'field');
+    const from = el('div', 'field panel');
     const head = el('div', 'head');
     head.append(el('b', '', TEXT.source));
     const box = el('div', 'box pick');
@@ -249,6 +257,7 @@ export class Forms {
         return () => (this.name = name);
       },
     }, () => this.showGo(), { select: () => this.name === null });
+    this.makeName.root.classList.add('panel');
     $('makeFields').replaceChildren(kinds, ...(all.length > 1 ? [from] : []), this.makeKeys.root, this.makeName.root);
     $('makeFields').scrollTop = 0;
     this.showMake();
@@ -263,7 +272,8 @@ export class Forms {
   }
   private label(index: number): string {
     const { song } = this;
-    return [song.nameOf(index) || '—', song.isMania(index) ? `${song.keys(index).value}K` : READ_ONLY['not-mania']].join('  ·  ');
+    const name = song.nameOf(index) || '—';
+    return song.isMania(index) ? `[${song.keys(index).value}K] ${name}` : name;
   }
   /** Of the source, where that is a number a new chart can have. */
   private get wantedKeys(): number {
@@ -288,7 +298,7 @@ export class Forms {
     const copy = this.kind === 'copy';
     this.makeKeys.root.hidden = copy && !song.canSetKeys(source);
     const lost = copy && song.canSetKeys(source) ? song.notesLost(source, keys) : 0;
-    this.makeKeys.show(keys, copy ? song.keys(source).value : keys, '', lost ? `−${this.countText(lost)}` : '');
+    this.makeKeys.show(keys, copy ? song.keys(source).value : null, '', lost ? `−${this.countText(lost)}` : '');
     if (this.name === null) this.makeName.show();
     this.showGo();
   }

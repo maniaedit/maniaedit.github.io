@@ -67,7 +67,7 @@ The project skeleton and the .osu and .osz core are done here. Typecheck and bui
 - `song.info`: Title, Artist, ... and preview of all difficulties at once. `song.settings(index)`: name, HP, OD; null where they cannot be changed. Both have `get → {value, original, changed, mixed}`, `check`, `set` (null, or why not), `reset`, `changes`.
 - `song.keys / canSetKeys / notesLost / setKeys`: on the undo stack of the chart.
 - `song.suggestName / checkName / canCopy / canBlank / copy / blank / isMade / remove`. A made difficulty is a text of its own (`made`) under an index from `SAVE.madeFrom` on; edits to it are kept like those of any other.
-- For the list: `song.nameOf`, `keys`, `notesOf` (all notes of now), `isMania`, `sharesName`. The screens are in `src/app/forms.ts`; their fields (`src/view/fields.ts`) know no song, only a source with `get / set / reset`.
+- For the list: `song.nameOf`, `keys`, `notesOf` (all notes of now), `isMania`, `stars`. The screens are in `src/app/forms.ts`; their fields (`src/view/fields.ts`) know no song, only a source with `get / set / reset`.
 - `parseClock(text)` in `src/app/notes.ts` reads a typed time. An empty chart opens at its first red line.
 - `song.difficulties` has the made ones too, `song.set.difficulties` only those of the file.
 - Records on the phone are format 3; `upgraded()` in `store.ts` brings formats 1 and 2 up to it. `by` and `on` tell two pages with one record apart (`keyFor()`).

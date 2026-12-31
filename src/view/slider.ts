@@ -11,13 +11,26 @@ export function dragged(start: number, dx: number, width: number, o: { min: numb
   return clamp(Math.round(v / o.step) * o.step, o.min, o.max);
 }
 
+/** What a slider looks like: the way so far, the knob, and a dot where the value of the file is. It answers to nothing. */
+export class Rail {
+  readonly root = el('span', 'rail');
+  constructor(dot = false) {
+    this.root.append(el('i'), ...(dot ? [el('u')] : []), el('b'));
+  }
+  /** shares of the whole way, 0 to 1 */
+  show(value: number, dot = 0): void {
+    this.root.style.setProperty('--at', String(value));
+    this.root.style.setProperty('--dot', String(dot));
+  }
+}
+
 export class Slider {
   readonly root = el('div', 'track');
-  private readonly knob = el('b');
+  private readonly rail = new Rail();
 
   constructor(label: string, private readonly o: { min: number; max: number; step: number; get(): number; set(v: number): void }) {
     const { root } = this;
-    root.append(el('i'), this.knob);
+    root.append(this.rail.root);
     root.tabIndex = 0;
     root.setAttribute('role', 'slider');
     root.setAttribute('aria-label', label);
@@ -57,12 +70,9 @@ export class Slider {
       if (d) o.set(clamp(o.get() + d * o.step, o.min, o.max));
     });
   }
-  private at(v: number): string {
-    return `${((v - this.o.min) / (this.o.max - this.o.min)) * 100}%`;
-  }
   show(): void {
     const v = this.o.get();
-    this.knob.style.left = this.at(v);
+    this.rail.show((v - this.o.min) / (this.o.max - this.o.min));
     this.root.setAttribute('aria-valuenow', String(v));
   }
 }

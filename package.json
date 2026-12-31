@@ -9,7 +9,7 @@
     "release": "npm run build && npm test && node -e \"fs.copyFileSync('dist/index.html','index.html')\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.core.json",
     "test": "vitest run",
-    "e2e": "vite build && node e2e/run.mjs && node e2e/play.mjs && node e2e/settings.mjs && node e2e/pictures.mjs && node e2e/shots.mjs",
+    "e2e": "vite build && node e2e/run.mjs && node e2e/play.mjs && node e2e/settings.mjs && node e2e/pictures.mjs && node e2e/look.mjs && node e2e/shots.mjs",
     "e2e:site": "node e2e/site.mjs",
     "measure": "node e2e/measure.mjs"
   },

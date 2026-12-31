@@ -7,7 +7,7 @@ import { exportedNotes, starRating } from '../core/stars';
 import type { Note } from '../core/types';
 import { ChartDoc, NoteIndex, ScrollCache, SnapGrid } from '../core/time';
 import { type Difficulty, exportOsz, fileNameOf, findFile, findStoryboard, nameKey, nameOf, openOsz, type OszSet, readEntry, storyboardNameOf } from '../core/zip';
-import { EDIT, SAVE } from '../data/config';
+import { DEMO, EDIT, SAVE } from '../data/config';
 import { EditView, type Fixed } from '../view/edit-view';
 import type { PlayChart } from '../view/play-draw';
 import { bpmRange, countChanges, marksOf, linesOf, measureCounter, omittedLines, onKeptLines } from './notes';
@@ -192,10 +192,12 @@ export class Song {
   /** What the song is called on the screens, with the changes made here: as written in its own language, else romanised, else as the file. */
   get heading(): { title: string; artist: string; creator: string } {
     const now = (field: 'title' | 'titleUnicode' | 'artist' | 'artistUnicode' | 'creator'): string => this.info.get(field).value;
+    // the practice song has no artist or mapper: what its file says there is made up
+    const by = (field: 'artist' | 'artistUnicode' | 'creator'): string => (this.key.startsWith(DEMO.key) && !this.info.get(field).changed ? '' : now(field));
     return {
       title: now('titleUnicode') || now('title') || this.name.replace(/\.(osz|olz)$/i, ''),
-      artist: now('artistUnicode') || now('artist'),
-      creator: now('creator'),
+      artist: by('artistUnicode') || by('artist'),
+      creator: by('creator'),
     };
   }
 
@@ -287,18 +289,7 @@ export class Song {
     if (taken) return 'taken';
     return text === '' && !back ? 'empty' : text.length > OSU.maxFieldChars ? 'too-long' : null;
   }
-  /** Names that more than one difficulty has already in the file. lazer imports them, but its editor may refuse to save them. */
-  get sameNames(): string[] {
-    const names = this.difficulties.flatMap(d => (d.doc ? [this.nameOf(d.entry.index)] : []));
-    const twice = names.filter((n, i) => names.findIndex(o => fileKey(o) === fileKey(n)) !== i);
-    return [...new Set(twice)];
-  }
 
-  /** Whether one of the others has its name. */
-  sharesName(index: number): boolean {
-    const key = fileKey(this.nameOf(index));
-    return this.difficulties.some(d => d.doc && d.entry.index !== index && fileKey(this.nameOf(d.entry.index)) === key);
-  }
   isMania(index: number): boolean {
     return this.docOf(index).chart.mode === OSU.maniaMode;
   }

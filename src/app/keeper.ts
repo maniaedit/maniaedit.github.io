@@ -77,6 +77,10 @@ export class Keeper {
     void this.store.complete(this.keptAs, song.heading, picture);
   }
 
+  /** The open song while it cannot be written: with no record there is this way back to it. */
+  get onlyHere(): Kept | null {
+    return this.ok ? null : this.kept;
+  }
   /** Whether the open song has edits that the record of this key has not. */
   isAheadOf(key: string): boolean {
     return !this.ok && this.song !== null && key === this.keptAs;

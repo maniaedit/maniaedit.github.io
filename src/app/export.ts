@@ -2,13 +2,15 @@
  * The export card. A page of its own simply downloads. The host of the page may offer `claude.use('downloads')`: it can be missing, take a minute to
  * answer, or be declined. Nothing is called exported before the save has resolved.
  */
-import { EXPORT, SAVE } from '../data/config';
+import { EXPORT, LOOK, SAVE } from '../data/config';
 import { FIELD, TEXT } from '../data/text.ko';
 import { $, el, guardDoubleTap } from '../view/dom';
 import { oneDigit } from '../view/fields';
+import { backButton, enter, face, ICON, reword } from '../view/look';
 import { previewText } from './forms';
 import { log } from './log';
 import { exportName } from './notes';
+import { ground, paint } from './rows';
 import type { Change, SongValues } from './settings';
 import type { Song } from './song';
 
@@ -63,9 +65,10 @@ export class ExportCard {
   private unseen: { song: Song; revision: number; result: [string, string] } | null = null;
 
   constructor(private readonly exported: () => void) {
-    $('sheetClose').textContent = TEXT.close;
+    $('sheetHead').textContent = TEXT.export;
+    backButton($('sheetClose'), TEXT.close);
+    face($('sheetSave'), ICON.save, TEXT.save);
     $('sheetClose').addEventListener('click', () => this.close());
-    $('sheet').querySelector('.shade')!.addEventListener('click', () => this.close());
     // a real click: the host and the share sheet accept nothing less
     $('sheetSave').addEventListener('click', () => void this.save());
     void this.ask();
@@ -108,7 +111,12 @@ export class ExportCard {
     $('sheetList').replaceChildren(...this.changes(song));
     $('sheetList').scrollTop = 0;
     $('sheetFacts').textContent = this.facts(song).join('\n');
+    enter($('sheet'));
     $('sheet').classList.add('on');
+    for (const row of $('sheetList').querySelectorAll<HTMLElement>('.item')) {
+      const { offsetHeight: h } = row;
+      if (h * LOOK.leanTan > LOOK.leanPx) row.style.setProperty('--lean', `skewX(${-Math.atan(LOOK.leanPx / h)}rad)`);
+    }
     this.say(this.busy ? TEXT.saving : TEXT.preparing);
     this.show();
     if (this.busy) return; // the save of a moment ago still runs: its end opens the card anew
@@ -122,6 +130,7 @@ export class ExportCard {
         if (unseen?.song === song && unseen.revision === song.revision) this.say(...unseen.result);
         else if (this.zipOnly) this.say(TEXT.zipOnly, 'bad');
         else this.say('');
+        void this.colour(song, turn);
       } catch (e) {
         log.error('export', e);
         log.export = 'build failed';
@@ -136,13 +145,29 @@ export class ExportCard {
     guardDoubleTap();
   }
 
+  /** The rows get the colours of the list one by one, for a rating may take its time. */
+  private async colour(song: Song, turn: number): Promise<void> {
+    for (const row of document.querySelectorAll<HTMLElement>('#sheetList [data-index]')) {
+      await new Promise(r => setTimeout(r));
+      if (turn !== this.turn) return;
+      const stars = song.stars(Number(row.dataset.index));
+      if (stars !== null) paint(row, stars);
+    }
+  }
+
   /** Everything the new file has that the opened one has not. */
   private changes(song: Song): HTMLElement[] {
     const out: HTMLElement[] = [];
-    const block = (name: string, marks: HTMLElement[], changes: readonly Change[], mixed: (c: Change) => boolean = () => false): void => {
+    const block = (name: string, marks: HTMLElement[], changes: readonly Change[], mixed: (c: Change) => boolean = () => false): HTMLElement => {
+      const row = el('div', 'item');
       const head = el('div', 'diff');
       head.append(el('b', '', name), ...marks);
-      out.push(head, ...changes.map(c => changeLine(c, mixed(c))));
+      const words = el('div', 'words');
+      words.append(head, ...changes.map(c => changeLine(c, mixed(c))));
+      row.append(ground(), words);
+      row.style.setProperty('--i', String(Math.min(out.length, LOOK.enterRows)));
+      out.push(row);
+      return row;
     };
     const info = song.info.changes();
     if (info.length) block(TEXT.info, [], info, c => song.info.get(c.field as keyof SongValues).mixed);
@@ -151,21 +176,24 @@ export class ExportCard {
         ? [el('em', '', TEXT.isNew), el('span', '', `${c.notes.toLocaleString('en-US')} ${TEXT.notes}`)]
         : c.added || c.removed ? [el('span', 'plus', `+${c.added}`), el('span', 'minus', `−${c.removed}`)] : [];
       // all that a new one has is new
-      block(c.name || '—', marks, c.made ? [] : c.changes);
+      block(c.name || '—', marks, c.made ? [] : c.changes).dataset.index = String(c.index);
     }
-    return out.length ? out : [el('div', 'diff none', TEXT.unchanged)];
+    return out.length ? out : [el('p', 'none', TEXT.unchanged)];
   }
 
-  /** What osu!lazer will make of the file. It asks the first .osu for the ID of the set. */
+  /** What goes wrong with this file, or does not go along. */
   private facts(song: Song): string[] {
-    const { difficulties, renamed, clashes } = song.set;
+    const { difficulties, clashes } = song.set;
     const out: string[] = [];
     if (clashes.length) out.push(`${TEXT.clash} ${clashes[0]!.split('/').pop()}`);
-    else if (song.changed) out.push((difficulties[0]?.doc?.info.beatmapSetId ?? 0) > 0 ? TEXT.replaces : TEXT.another);
+    // what was made there would be missing in lazer
+    for (const c of song.summary()) {
+      const d = difficulties.find(d => d.entry.index === c.index);
+      if (d?.nested) out.push(`${TEXT.ignored} ${d.entry.name.slice(song.set.root.length)}`);
+    }
     if (difficulties.some(d => d.doc && !d.audio)) out.push(TEXT.noAudio);
     if (song.info.changes().length && song.leftAlone.length) out.push(`${TEXT.leftAlone} ${song.leftAlone.length}`);
     if (song.losesStoryboard) out.push(TEXT.noStoryboard);
-    if (renamed.size) out.push(`${TEXT.repaired} ${renamed.size}`);
     return out;
   }
 
@@ -207,9 +235,9 @@ export class ExportCard {
     if (this.song) $('sheetName').textContent = this.nameOut(this.song);
     const b = $<HTMLButtonElement>('sheetSave');
     b.disabled = this.busy || !this.file || this.asking;
-    b.textContent = this.asking ? TEXT.preparing : this.zipOnly ? TEXT.saveZip : TEXT.save;
+    reword(b, this.asking ? TEXT.preparing : this.zipOnly ? TEXT.saveZip : TEXT.save);
     if (this.file && !this.asking && !this.downloads && !this.plain && !this.busy) {
-      if (this.shareData()) b.textContent = TEXT.share;
+      if (this.shareData()) reword(b, TEXT.share);
       else {
         b.disabled = true;
         this.say(TEXT.notPossible, 'bad');

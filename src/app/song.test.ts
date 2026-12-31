@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sampleOsu, utf8 } from '../core/testing/fixtures';
 import { openOsz, readEntry, writeZip } from '../core/zip';
 import { type ChartDoc, SnapGrid } from '../core/time';
+import { DEMO } from '../data/config';
 import { demoOsz } from './demo';
 import { bpmRange, clockText, countChanges, exportName, marksOf, measureCounter } from './notes';
 import { Song } from './song';
@@ -36,6 +37,12 @@ describe('Song', () => {
     song.info.set('title', '');
     song.info.set('artist', '');
     expect(song.heading).toEqual({ title: 'my file', artist: '', creator: 'me' });
+  });
+  it('names nobody for the practice song, until someone is written in', () => {
+    const song = new Song('x.osz', osz(), `${DEMO.key}1`);
+    expect(song.heading).toEqual({ title: '지어낸 곡', artist: '', creator: '' });
+    song.info.set('creator', 'me');
+    expect(song.heading).toEqual({ title: '지어낸 곡', artist: '', creator: 'me' });
   });
 
   /** what a tap does to an empty cell */

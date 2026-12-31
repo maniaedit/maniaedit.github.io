@@ -1,6 +1,7 @@
 /** One screen of facts about this visit, to be copied. No titles, names or file names in it. */
 import { TEXT } from '../data/text.ko';
 import { $ } from '../view/dom';
+import { reword } from '../view/look';
 import { envLine, type FrameStats, log } from './log';
 import { prefs } from './prefs';
 import type { Song } from './song';
@@ -15,7 +16,7 @@ const frames = (s: FrameStats): string => {
 export function reportText(song: Song | null, work: Work, storage: string): string {
   work.collect();
   const t = work.totals;
-  const out = [`7K file trial · ${START}`, envLine()];
+  const out = [`maniaedit · ${START}`, envLine()];
   if (song) {
     out.push(`file ${(song.bytes.length / 1048576).toFixed(1)} MB · open ${log.openMs} ms · ${song.set.zip.entries.length} entries`);
     song.set.difficulties.slice(0, 12).forEach((d, i) => {
@@ -67,6 +68,6 @@ export function copyReport(): void {
     box.setSelectionRange(0, text.length);
     document.execCommand('copy');
   } catch { /* the text stays selected */ }
-  face.textContent = TEXT.copyTried;
-  setTimeout(() => (face.textContent = TEXT.copy), 2500);
+  reword(face, TEXT.copyTried);
+  setTimeout(() => reword(face, TEXT.copy), 2500);
 }

@@ -1,19 +1,19 @@
 /** Which screen is on, and what opens what. */
-import { lastNoteTime } from '../core/time';
 import { ZipError } from '../core/zip';
-import { FORM } from '../data/config';
-import { OPEN_ERROR, READ_ONLY, TEXT } from '../data/text.ko';
-import { $, BACK, el, guardDoubleTap, press, swallow, watchDoubleTaps } from '../view/dom';
-import { showWritten, SLIDERS } from '../view/fields';
+import { DEMO, FORM } from '../data/config';
+import { OPEN_ERROR, TEXT } from '../data/text.ko';
+import { $, guardDoubleTap, press, swallow, watchDoubleTaps } from '../view/dom';
+import { showWritten } from '../view/fields';
+import { backButton, enter, face, ICON, NO_PICTURE, TRIANGLES } from '../view/look';
 import { audio } from './audio';
 import { demoOsz } from './demo';
 import { ExportCard } from './export';
 import { Forms } from './forms';
 import { Keeper } from './keeper';
 import { log } from './log';
-import { bpmRange, clockText } from './notes';
 import { Pictures } from './pictures';
 import { copyReport, reportText } from './report';
+import { ChartRow, KeptRow } from './rows';
 import { Song } from './song';
 import { SoundPanel } from './sound-panel';
 import { type Kept, Store } from './store';
@@ -22,7 +22,6 @@ import { Work } from './work';
 const SCREENS = ['home', 'list', 'setup', 'info', 'make', 'work', 'report'] as const;
 type Screen = (typeof SCREENS)[number];
 const DEMO_NAME = '7K-practice.osz';
-const DEMO_KEY = 'practice-';
 const nextPaint = (): Promise<void> => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 export class App {
@@ -31,7 +30,7 @@ export class App {
   private before: Screen = 'home';
   private busy = false;
   readonly store = new Store(() => this.showKeeping(), k => {
-    if (!k.key.startsWith(DEMO_KEY)) return null;
+    if (!k.key.startsWith(DEMO.key)) return null;
     const bytes = demoOsz();
     return bytes.length === k.size ? bytes : null;
   });
@@ -61,32 +60,39 @@ export class App {
     // PLAY can be tried while the wait is set. A touch on the chart, or on any other screen, closes it and does no more.
     document.addEventListener('pointerdown', e => {
       const at = e.target as Element;
-      if (!this.sound.open || at.closest('#sound, [data-sound]') || (this.screen === 'work' && !at.closest('#stage'))) return;
+      const { open, hangs } = this.sound;
+      if (!open || at.closest('#sound .levels, [data-sound]') || (hangs && !at.closest('#stage'))) return;
       swallow(e);
-      this.sound.toggle(false);
+      this.sound.close();
       guardDoubleTap();
-      if (this.screen === 'work') this.work.ignore(e.pointerId);
+      if (hangs) this.work.ignore(e.pointerId);
     }, true);
     for (const b of document.querySelectorAll<HTMLElement>('[data-sound]')) {
       b.setAttribute('aria-label', TEXT.sound);
       press(b, () => {
+        const screen = b.closest<HTMLElement>('#sheet, .screen')!;
         this.work.cur?.gestures.cancelAll();
-        this.sound.toggle(!this.sound.open, (this.screen === 'work' ? $('stage').getBoundingClientRect().top : b.getBoundingClientRect().bottom));
+        if (this.sound.open) this.sound.close();
+        else this.sound.show(screen, screen.id === 'work' ? $('stage').getBoundingClientRect().top : null);
         guardDoubleTap();
       });
     }
-    $('pick').querySelector('span')!.textContent = TEXT.open;
-    $('demo').textContent = TEXT.demo;
-    $('listBack').innerHTML = BACK;
-    $('listExport').textContent = TEXT.export;
-    $('toInfo').textContent = TEXT.info;
-    $('toMake').textContent = TEXT.make;
+    document.documentElement.style.setProperty('--no-picture', NO_PICTURE);
+    face($('pick'), TRIANGLES + ICON.open, TEXT.open);
+    face($('demo'), TRIANGLES + ICON.song, TEXT.demo);
+    $('keptHead').textContent = TEXT.resume;
+    backButton($('listBack'), TEXT.leave);
+    face($('listExport'), ICON.export, TEXT.export);
+    face($('toInfo'), ICON.info, TEXT.info);
+    face($('toMake'), ICON.make, TEXT.make);
     $('toInfo').addEventListener('click', () => this.song && this.forms.openInfo(this.song));
     $('toMake').addEventListener('click', () => this.song && this.forms.openMake(this.song, 'blank'));
-    $('reportClose').textContent = TEXT.close;
-    $('reportCopy').textContent = TEXT.copy;
-    for (const b of document.querySelectorAll('[data-report]')) {
-      b.textContent = TEXT.report;
+    $('report').querySelector('h1')!.textContent = TEXT.report;
+    backButton($('reportClose'), TEXT.close);
+    face($('reportCopy'), ICON.copy, TEXT.copy);
+    for (const b of document.querySelectorAll<HTMLElement>('[data-report]')) {
+      if (b.classList.contains('fb')) face(b, ICON.report, TEXT.report);
+      else b.textContent = TEXT.report;
       b.addEventListener('click', () => this.openReport());
     }
     $('reportClose').addEventListener('click', () => this.go(this.before));
@@ -94,7 +100,7 @@ export class App {
     $('listExport').addEventListener('click', () => this.openExport());
     $('listBack').addEventListener('click', () => void this.goHome());
     $('demo').addEventListener('click', () => {
-      void this.load(async () => new Song(DEMO_NAME, demoOsz(), DEMO_KEY + this.newKey()), null, false);
+      void this.load(async () => new Song(DEMO_NAME, demoOsz(), DEMO.key + this.newKey()), null, false);
     });
     const file = $<HTMLInputElement>('file');
     file.addEventListener('change', () => {
@@ -134,10 +140,13 @@ export class App {
   private go(screen: Screen): void {
     (document.activeElement as HTMLElement | null)?.blur(); // the keyboard goes with its field
     guardDoubleTap();
-    this.sound.toggle(false);
+    this.sound.close();
     this.screen = screen;
+    $('app').dataset.screen = screen;
     for (const s of SCREENS) $(s).classList.toggle('on', s === screen);
     if (screen === 'work') this.work.layout();
+    else enter($(screen));
+    if (screen === 'list') void this.fillList(this.song!);
   }
   /** A keyboard covers the lower part of the page: the settings end above it, with the field that is written in in view. */
   private keyboard(): void {
@@ -177,7 +186,7 @@ export class App {
     if (this.busy) return;
     this.busy = true;
     this.note(TEXT.opening);
-    $('kept').hidden = true;
+    $('home').classList.add('opening');
     await nextPaint();
     try {
       const t0 = performance.now();
@@ -199,102 +208,106 @@ export class App {
       log.error('open', e);
       this.note(OPEN_ERROR[code], true);
     }
-    $('kept').hidden = false;
+    $('home').classList.remove('opening');
     this.busy = false;
   }
 
+  private readonly keptRows = new Map<string, KeptRow>();
   private async showKept(): Promise<void> {
     const list = await this.store.list();
+    const { onlyHere } = this.keeper;
+    if (onlyHere && !list.some(k => k.key === onlyHere.key)) list.unshift(onlyHere);
+    const rows = list.map((k, i) => {
+      const row = this.keptRows.get(k.key) ?? new KeptRow(k => this.resume(k));
+      this.keptRows.set(k.key, row);
+      row.show(k, i);
+      return row;
+    });
+    for (const key of this.keptRows.keys()) if (!list.some(k => k.key === key)) this.keptRows.delete(key);
+    $('keptHead').hidden = !list.length;
     const box = $('kept');
-    box.replaceChildren();
-    for (const k of list) {
-      const row = el('button', 'item');
-      const text = el('span');
-      const when = new Date(Math.max(k.openedAt, k.editedAt));
-      const two = (n: number): string => String(n).padStart(2, '0');
-      const edits = [
-        ...(k.added || k.removed ? [`+${k.added} −${k.removed}`] : []),
-        ...(k.made.length ? [`${TEXT.make} ${k.made.length}`] : []),
-        // a chart without other notes is kept for its key count
-        ...(k.settings.length || Object.keys(k.info).length || (k.charts.length && !k.added && !k.removed) ? [TEXT.settings] : []),
-        '',
-      ].join('  ·  ');
-      text.append(el('b', '', k.name), el('small', '', `${edits}${when.getMonth() + 1}/${when.getDate()} ${two(when.getHours())}:${two(when.getMinutes())}`));
-      row.append(text, el('em', '', TEXT.resume));
-      row.addEventListener('click', () => {
-        if (this.keeper.isAheadOf(k.key)) {
-          this.showList(); // what could not be written is only here
-          return;
-        }
-        void this.load(
-          async () => {
-            const bytes = await this.store.file(k.key);
-            if (!bytes) throw new Error('kept file is gone');
-            return new Song(k.name, bytes, k.key, k);
-          },
-          k,
-          false,
-        );
-      });
-      box.append(row);
+    if (rows.length !== box.children.length || rows.some((r, i) => r.root !== box.children[i])) box.replaceChildren(...rows.map(r => r.root));
+    // the words come first
+    const pictures = await this.store.pictures();
+    // the one of the song that was open may not have reached the store yet
+    const { song } = this;
+    if (song && this.keptRows.has(song.key) && !pictures.has(song.key)) {
+      const small = await this.pictures.small;
+      if (small && song === this.song) pictures.set(song.key, small);
     }
+    for (const [key, row] of this.keptRows) row.picture(pictures.get(key) ?? null);
+    const newest = pictures.get(list[0]?.key ?? '');
+    $('homePicture').style.backgroundImage = newest ? `url(${newest})` : '';
+  }
+  private resume(k: Kept): void {
+    if (this.keeper.isAheadOf(k.key)) {
+      this.showList(); // what could not be written is only here
+      return;
+    }
+    void this.load(
+      async () => {
+        const bytes = await this.store.file(k.key);
+        if (!bytes) throw new Error('kept file is gone');
+        return new Song(k.name, bytes, k.key, k);
+      },
+      k,
+      false,
+    );
   }
 
+  private readonly chartRows = new Map<number, ChartRow>();
+  /** the song the rows are of */
+  private listed: Song | null = null;
   /** `at` = the difficulty that shall be in view: the one just left, or a new one. */
   private showList(at?: number): void {
     const { song } = this;
     if (!song) return;
-    $('fileName').textContent = song.name.replace(/\.(osz|olz)$/i, '');
     const box = $('charts');
-    box.replaceChildren();
-    const changes = new Map(song.summary().map(c => [c.index, c]));
-    let seen: HTMLElement | null = null;
-    for (const d of song.difficulties) {
-      const { doc } = d;
+    const fresh = song !== this.listed;
+    if (fresh) {
+      for (const row of this.chartRows.values()) row.root.remove();
+      this.chartRows.clear();
+      this.listed = song;
+    }
+    const { title, artist, creator } = song.heading;
+    $('listTitle').textContent = title;
+    $('listBy').textContent = [artist, creator].filter(Boolean).join('  ·  ');
+    const last = song.place?.index;
+    song.difficulties.forEach((d, i) => {
       const { index } = d.entry;
-      const row = el('div', 'item');
-      const open = el('button', 'open') as HTMLButtonElement;
-      const marks = el('span', 'marks');
-      row.append(open);
-      box.append(row);
-      if (!doc) {
-        open.append(el('b', '', d.entry.name.split('/').pop() ?? ''), el('small', '', OPEN_ERROR[d.error ?? 'bad-data']));
-        open.disabled = true;
-        continue;
+      let row = this.chartRows.get(index);
+      if (!row) {
+        row = new ChartRow(song, d, { open: () => this.openChart(index), setup: () => this.forms.openSetup(song, index) });
+        this.chartRows.set(index, row);
+        box.insertBefore(row.root, box.lastElementChild); // after the others, before the button at the end
       }
-      const { chart, issues, readOnly } = doc;
-      const mania = song.isMania(index);
-      const notes = song.notesOf(index);
-      const last = lastNoteTime(notes) ?? 0;
-      const facts = [
-        ...(d.nested ? [TEXT.nested] : []),
-        ...(mania ? [`${song.keys(index).value}K`, `${notes.length.toLocaleString('en-US')} ${TEXT.notes}`, clockText(last, 0)] : []),
-        `BPM ${bpmRange(chart.points, last).text || '?'}`,
-        ...(mania && issues.length ? [`${TEXT.uneditable} ${issues.length}`] : []),
-      ];
-      const c = changes.get(index);
-      if (c?.made) marks.append(el('em', 'edits', TEXT.isNew));
-      if (c && (c.added || c.removed)) marks.append(el('em', 'edits', `+${c.added} −${c.removed}`));
-      if (c?.changes.length) marks.append(el('em', 'edits', TEXT.settings));
-      if (song.sharesName(index)) marks.append(el('em', 'alert', TEXT.sameName));
-      if (readOnly.length) marks.append(el('em', '', READ_ONLY[readOnly[0]!]));
-      open.append(el('b', '', song.nameOf(index) || '—'), el('small', '', facts.join('  ·  ')), marks);
-      if (mania) open.addEventListener('click', () => this.openChart(index));
-      else open.disabled = true;
-      if (song.settings(index)) {
-        const gear = el('button', 'gear');
-        gear.innerHTML = SLIDERS;
-        gear.setAttribute('aria-label', TEXT.setup);
-        gear.addEventListener('click', () => this.forms.openSetup(song, index));
-        row.append(gear);
-      }
-      if (index === at) seen = row;
+      row.show(i, index === last);
+    });
+    for (const [index, row] of this.chartRows) {
+      if (song.difficulties.some(d => d.entry.index === index)) continue;
+      row.root.remove();
+      this.chartRows.delete(index);
     }
     $('toInfo').classList.toggle('changed', song.info.changes().length > 0);
     $<HTMLButtonElement>('toMake').disabled = Forms.sources(song).length === 0;
     this.go('list');
-    seen?.scrollIntoView({ block: 'nearest' });
+    if (fresh) box.scrollTop = 0;
+    this.chartRows.get(at ?? (fresh ? last : undefined) ?? -1)?.root.scrollIntoView({ block: 'nearest' });
   }
+  /** What takes its time comes after the list is on the screen: the star ratings, one row at a time, and the picture. */
+  private async fillList(song: Song): Promise<void> {
+    const turn = ++this.filling;
+    await nextPaint();
+    const over = (): boolean => turn !== this.filling || this.song !== song || this.screen !== 'list';
+    if (over()) return;
+    void this.pictures.show($<HTMLCanvasElement>('picture'));
+    for (const row of [...this.chartRows.values()]) {
+      row.rate();
+      await new Promise(r => setTimeout(r));
+      if (over()) return;
+    }
+  }
+  private filling = 0;
   private openChart(index: number, time?: number): void {
     this.go('work');
     this.work.open(this.song!, index, time);
@@ -306,7 +319,7 @@ export class App {
     this.work.cur?.gestures.cancelAll();
     void this.keeper.flush();
     guardDoubleTap();
-    this.sound.toggle(false);
+    this.sound.close();
     this.card.open(this.song);
   }
   private openReport(): void {

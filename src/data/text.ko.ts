@@ -8,7 +8,9 @@ export const TEXT = {
   demo: '연습곡',
   resume: '이어서',
   opening: '여는 중…',
+  /** names of the arrows back: to the list, and from there */
   back: '목록',
+  leave: '뒤로',
   report: '기록',
   close: '닫기',
   copy: '복사',
@@ -30,7 +32,6 @@ export const TEXT = {
   effect: 'Effect',
   /** how long the picture stands still at the start of PLAY, for the delay of earphones */
   wait: '시작 대기',
-  /** the delay the phone itself reports; a tap takes it over */
   /** while the picture waits */
   waiting: '대기',
   stopHere: '여기서 멈춤',
@@ -54,20 +55,16 @@ export const TEXT = {
   started: '저장 시작함',
   zipOnly: '이 화면은 .osz 저장을 막음. .zip은 osu!에서 안 열림. 저장한 뒤 이름 끝의 .zip 지우기',
   savedZip: '내보냄. 이름 끝의 .zip을 지워야 osu!에서 열림',
-  /** what lazer does with the file */
-  replaces: 'lazer에 있던 같은 곡은 이 파일로 교체됨',
-  another: 'lazer에 새 곡으로 추가됨. 있던 곡은 그대로',
   clash: 'lazer에서 안 열림: 같은 이름의 파일',
+  /** before a changed file in a folder of the set */
+  ignored: 'lazer가 무시함:',
   noAudio: '소리 파일 없음',
-  repaired: '깨진 파일 이름 복구',
   /** its new name belongs to another file */
   noStoryboard: '스토리보드가 바뀜: 같은 이름의 .osb',
-  nested: '하위 폴더. lazer가 무시함',
   buildFailed: '파일을 만들지 못함',
   unchanged: '바뀐 것 없음',
   // --- settings and new difficulties ---
   setup: '난이도 설정',
-  settings: '설정',
   info: '곡 정보',
   make: '새 난이도',
   makeNow: '만들기',
@@ -78,7 +75,6 @@ export const TEXT = {
   cancel: '취소',
   /** a difficulty made here */
   isNew: '새',
-  sameName: '같은 이름',
   /** the difficulties of the file disagree on a value */
   mixed: '난이도마다 다름',
   /** files of the set that the song info cannot be written into */
