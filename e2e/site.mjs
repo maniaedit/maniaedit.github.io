@@ -1,4 +1,4 @@
-// The finished page in the root of the repository, over http as GitHub Pages serves it. Usage: node e2e/site.mjs [address]
+// The finished page in the root of the repository, over http as GitHub Pages serves it. Another address: SITE=https://… node e2e/site.mjs
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -14,9 +14,10 @@ const server = createServer((q, a) => {
   createReadStream(file).pipe(a);
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const url = process.argv[2] ?? `http://127.0.0.1:${server.address().port}/`;
+const url = process.env.SITE ?? `http://127.0.0.1:${server.address().port}/`;
 
-const browser = await chromium.launch();
+const proxy = process.env.SITE && process.env.HTTPS_PROXY;
+const browser = await chromium.launch(proxy ? { proxy: { server: proxy } } : {});
 const { zip } = await core();
 const set = await sampleOsz();
 for (const [width, height] of [[384, 722], [320, 568]])

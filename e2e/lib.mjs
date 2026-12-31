@@ -89,10 +89,12 @@ export async function keyboard(page, px) {
 let failed = 0;
 export async function test(name, fn) {
   if (process.argv[2] && !name.includes(process.argv[2])) return;
+  ran++;
   const t0 = Date.now();
   try { await fn(); console.log(`  ok   ${name} (${((Date.now() - t0) / 1000).toFixed(1)} s)`); }
   catch (e) { failed++; console.log(`  FAIL ${name}\n       ${String(e.stack ?? e).split('\n').slice(0, 7).join('\n       ')}`); }
 }
-export const finish = () => { console.log(failed ? `${failed} failed` : 'all ok'); process.exitCode = failed ? 1 : 0; };
+let ran = 0;
+export const finish = () => { console.log(failed ? `${failed} failed` : ran ? 'all ok' : 'nothing ran'); process.exitCode = failed || !ran ? 1 : 0; };
 /** Runs jobs a few at a time. */
 export async function pool(jobs, n = 3) { const q = [...jobs]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await q.shift()(); })); }
