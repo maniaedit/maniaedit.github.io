@@ -2,6 +2,7 @@
 import { TEXT } from '../data/text.ko';
 import { $ } from '../view/dom';
 import { envLine, type FrameStats, log } from './log';
+import { prefs } from './prefs';
 import type { Song } from './song';
 import type { Work } from './work';
 
@@ -38,7 +39,9 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
   const d = log.decode;
   out.push(d ? `decode ${d.ok ? 'ok' : 'FAILED'} ${d.type} ${(d.bytes / 1048576).toFixed(1)} MB · ${d.ms} ms · ${d.seconds} s · ${d.rate} Hz` : 'decode -');
   const a = log.audio;
-  out.push(a ? `audio ${a.state} · start ${a.startMs} ms · peak ${a.peak.toFixed(3)} · latency ${a.output}+${a.base} ms` : 'audio -');
+  out.push(a ? `audio ${a.state} · start ${a.startMs} ms · peak ${a.peak.toFixed(3)} · latency ${a.output} later ${a.later ?? '-'} buffer ${a.base} ms` : 'audio -');
+  if (a) out.push(`output ${a.awakeMs ? `awake for ${(a.awakeMs / 1000).toFixed(1)} s` : 'ASLEEP'} at PLAY · settled in ${a.coldMs} ms`);
+  out.push(`wait ${prefs.wait} ms · volume ${prefs.master} ${prefs.music} ${prefs.effect} · SV ${prefs.sv ? prefs.speed : 'off'}`);
   out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · plays ${log.plays} · seeks ${log.seeks}`);
   out.push(`edits +${t.added} (LN ${t.long}) -${t.deleted} · undo ${t.undos} redo ${t.redos} · touches ${t.touches}`);
   out.push(`scroll ${t.scrolls} · pinch ${t.pinches} · smear ${t.smears} · kept ${t.keptTaps} · refused ${t.refused}`);

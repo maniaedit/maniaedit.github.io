@@ -4,6 +4,7 @@ import { COLOR, EDIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import type { Gestures } from './gestures';
 import type { EditView } from './edit-view';
+import type { HitLight } from './hit-light';
 import type { Look, Paint } from './paint';
 
 /** A BPM or SV change, as text at its time. */
@@ -53,8 +54,8 @@ export class EditDrawer {
     return [tickColor(t.role) + COLOR.lineAlpha, 1];
   }
 
-  /** Returns true while something in it is animating by itself. */
-  draw(): boolean {
+  /** Returns true while something in it is animating by itself. With a `light` it is PLAY: the same picture, lit on the line. */
+  draw(light?: HitLight): boolean {
     const { p, v, g } = this;
     const { ctx } = p;
     const now = performance.now();
@@ -92,13 +93,15 @@ export class EditDrawer {
       p.faded(w.a, () => p.rect(0, top + 1, W, v.yOf(w.row.from) - top - 2, w.long ? COLOR.rowLong : COLOR.rowLit));
     }
     // what lies outside the song
-    const pitch = v.rowPx(v.snap(v.view));
+    const pitch = v.pitch;
     const low = v.yOf(v.from) + pitch / 2;
     if (low < H) p.rect(0, low, W, H - low, COLOR.outside);
     const high = v.yOf(v.to) - pitch / 2;
     if (high > 0) p.rect(0, 0, W, high, COLOR.outside);
 
-    p.hLine(v.lineY, 1, COLOR.anchorLine);
+    light?.beams();
+    if (light?.moving) p.hLine(v.lineY, 2, COLOR.judge); // rows pass by: the line has to stand out from them
+    else p.hLine(v.lineY, 1, COLOR.anchorLine);
     p.rect(0, v.lineY - 3, 4, 6, COLOR.anchor);
     p.rect(W - 4, v.lineY - 3, 4, 6, COLOR.anchor);
 
@@ -120,6 +123,7 @@ export class EditDrawer {
       p.faded(w.a, () => this.bar(plan.lane, plan.time, plan.end, h, w.long ? STYLE.long : STYLE.add));
     }
     this.drawMarks(h);
+    light?.flashes();
 
     // the echo chip above each finger repeats what is hidden under it
     for (const { f, plan, long, a } of writers) {

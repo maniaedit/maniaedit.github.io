@@ -3,7 +3,7 @@ import { lastNoteTime } from '../core/time';
 import { ZipError } from '../core/zip';
 import { FORM } from '../data/config';
 import { OPEN_ERROR, READ_ONLY, TEXT } from '../data/text.ko';
-import { $, BACK, el, guardDoubleTap, watchDoubleTaps } from '../view/dom';
+import { $, BACK, el, guardDoubleTap, press, swallow, watchDoubleTaps } from '../view/dom';
 import { showWritten, SLIDERS } from '../view/fields';
 import { audio } from './audio';
 import { demoOsz } from './demo';
@@ -14,6 +14,7 @@ import { log } from './log';
 import { bpmRange, clockText } from './notes';
 import { copyReport, reportText } from './report';
 import { Song } from './song';
+import { SoundPanel } from './sound-panel';
 import { type Kept, Store } from './store';
 import { Work } from './work';
 
@@ -44,6 +45,7 @@ export class App {
     export: () => this.openExport(),
   });
   readonly card = new ExportCard(() => {});
+  private readonly sound = new SoundPanel({ wait: () => this.work.waitChanged() });
   private readonly forms = new Forms({
     go: screen => this.go(screen),
     back: index => this.showList(index),
@@ -53,6 +55,24 @@ export class App {
 
   constructor() {
     watchDoubleTaps();
+    // Next to the open sound panel: on the work screen the strip and the buttons do their work and it stays, so that
+    // PLAY can be tried while the wait is set. A touch on the chart, or on any other screen, closes it and does no more.
+    document.addEventListener('pointerdown', e => {
+      const at = e.target as Element;
+      if (!this.sound.open || at.closest('#sound, [data-sound]') || (this.screen === 'work' && !at.closest('#stage'))) return;
+      swallow(e);
+      this.sound.toggle(false);
+      guardDoubleTap();
+      if (this.screen === 'work') this.work.ignore(e.pointerId);
+    }, true);
+    for (const b of document.querySelectorAll<HTMLElement>('[data-sound]')) {
+      b.setAttribute('aria-label', TEXT.sound);
+      press(b, () => {
+        this.work.cur?.gestures.cancelAll();
+        this.sound.toggle(!this.sound.open, (this.screen === 'work' ? $('stage').getBoundingClientRect().top : b.getBoundingClientRect().bottom));
+        guardDoubleTap();
+      });
+    }
     $('pick').querySelector('span')!.textContent = TEXT.open;
     $('demo').textContent = TEXT.demo;
     $('listBack').innerHTML = BACK;
@@ -72,7 +92,6 @@ export class App {
     $('listExport').addEventListener('click', () => this.openExport());
     $('listBack').addEventListener('click', () => void this.goHome());
     $('demo').addEventListener('click', () => {
-      audio.unlock();
       void this.load(async () => new Song(DEMO_NAME, demoOsz(), DEMO_KEY + this.newKey()), null, false);
     });
     const file = $<HTMLInputElement>('file');
@@ -93,6 +112,7 @@ export class App {
       });
     addEventListener('wheel', e => e.ctrlKey && e.preventDefault(), { passive: false });
     document.addEventListener('visibilitychange', () => {
+      audio.hold(!document.hidden && this.work.cur !== null);
       if (!document.hidden) return;
       this.work.stop('here');
       this.work.cur?.gestures.cancelAll();
@@ -112,6 +132,7 @@ export class App {
   private go(screen: Screen): void {
     (document.activeElement as HTMLElement | null)?.blur(); // the keyboard goes with its field
     guardDoubleTap();
+    this.sound.toggle(false);
     this.screen = screen;
     for (const s of SCREENS) $(s).classList.toggle('on', s === screen);
     if (screen === 'work') this.work.layout();
@@ -272,7 +293,6 @@ export class App {
     seen?.scrollIntoView({ block: 'nearest' });
   }
   private openChart(index: number, time?: number): void {
-    audio.unlock();
     this.go('work');
     this.work.open(this.song!, index, time);
   }
@@ -283,6 +303,7 @@ export class App {
     this.work.cur?.gestures.cancelAll();
     void this.keeper.flush();
     guardDoubleTap();
+    this.sound.toggle(false);
     this.card.open(this.song);
   }
   private openReport(): void {

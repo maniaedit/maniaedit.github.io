@@ -1,32 +1,107 @@
 /** The only place that touches Web Audio: the song, the tick sounds, the small sounds of editing. */
-import { PLAY, SOUND, type SoundName } from '../data/config';
+import { PLAY, SOUND, SOUND_OUT, type SoundName, WAIT } from '../data/config';
+import { gainOf, limiterCurve, Steady } from './levels';
 import { log } from './log';
+import { prefs, type Volume } from './prefs';
+
+const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+
+/**
+ * song -> music --+
+ *                 +-> limiter -> master -> phone
+ * ticks, tones -> effect
+ */
+interface Out {
+  music: GainNode;
+  effect: GainNode;
+  master: GainNode;
+  meter: AnalyserNode;
+}
 
 export class Audio {
   ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private meter: AnalyserNode | null = null;
+  private out: Out | null = null;
   private source: AudioBufferSourceNode | null = null;
   private click: AudioBuffer | null = null;
   private ticks: { node: AudioBufferSourceNode; when: number }[] = [];
   /** the audio clock does not run: songs play silently on the page's clock */
   silent = false;
+  /** a chart is open and the page is on the screen: the phone's output stays awake */
+  private held = false;
+  private tone20: OscillatorNode | null = null;
+  /** when the audio clock last began to run (page clock), and whether it runs */
+  private runsFrom: number | null = null;
+  private readonly steady = new Steady();
+
+  /** A chart was opened (true), or it was closed or the page went out of sight (false). */
+  hold(on: boolean): void {
+    this.held = on;
+    if (on) return this.unlock();
+    this.tone20?.stop();
+    this.tone20?.disconnect();
+    this.tone20 = null;
+    if (this.ctx?.state === 'running') this.ctx.suspend().catch(() => {});
+  }
 
   /** Call from a touch: browsers start sound only then. */
   unlock(): void {
+    if (!this.held) return;
     try {
-      if (!this.ctx) {
-        this.ctx = new AudioContext({ latencyHint: 'interactive' });
-        this.master = this.ctx.createGain();
-        this.meter = this.ctx.createAnalyser();
-        this.meter.fftSize = 2048;
-        this.master.connect(this.meter);
-        this.master.connect(this.ctx.destination);
-      }
+      this.ctx ??= this.build();
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (!this.tone20) this.keepAwake(this.ctx);
     } catch (e) {
       log.error('audio', e);
     }
+  }
+
+  private build(): AudioContext {
+    const ctx = new AudioContext({ latencyHint: 'interactive' });
+    const music = ctx.createGain();
+    const effect = ctx.createGain();
+    const master = ctx.createGain();
+    const before = ctx.createGain();
+    const limiter = ctx.createWaveShaper();
+    before.gain.value = 1 / SOUND_OUT.range;
+    limiter.curve = limiterCurve();
+    music.connect(before);
+    effect.connect(before);
+    before.connect(limiter).connect(master).connect(ctx.destination);
+    // The output of this one has to stay unconnected: such a graph is one that Chrome does not put to sleep after 30 s
+    // of exact silence. (If it did, the song would start late.)
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 2048;
+    master.connect(meter);
+    this.out = { music, effect, master, meter };
+    for (const v of ['master', 'music', 'effect'] as const) this.out[v].gain.value = this.gain(v);
+    ctx.addEventListener('statechange', () => {
+      this.runsFrom = ctx.state === 'running' ? performance.now() : null;
+      this.steady.reset();
+      // opened or closed while it was still on its way
+      if (ctx.state === 'suspended' && this.held) ctx.resume().catch(() => {});
+      if (ctx.state === 'running' && !this.held) ctx.suspend().catch(() => {});
+    });
+    return ctx;
+  }
+  private keepAwake(ctx: AudioContext): void {
+    const { hz, gain } = SOUND_OUT.awake;
+    this.tone20 = ctx.createOscillator();
+    this.tone20.frequency.value = hz;
+    const quiet = ctx.createGain();
+    quiet.gain.value = gain;
+    this.tone20.connect(quiet).connect(ctx.destination); // past the volumes: Master 0 must not let it fall asleep
+    this.tone20.start();
+  }
+
+  private gain(v: Volume): number {
+    return gainOf(prefs[v]) * (v === 'music' ? SOUND_OUT.songGain : 1);
+  }
+  /** After a change of prefs. */
+  setVolume(v: Volume): void {
+    const { ctx, out } = this;
+    if (!ctx || !out) return;
+    // It goes on from the value it really has then. (`gain.value` is an older one: to set it first would crackle.)
+    out[v].gain.setTargetAtTime(this.gain(v), ctx.currentTime, SOUND_OUT.glideSec);
   }
 
   /** Seconds of the clock the song runs on. */
@@ -41,10 +116,19 @@ export class Audio {
     if (ctx) {
       const until = performance.now() + PLAY.startWaitMs;
       const from = ctx.currentTime;
-      while (performance.now() < until && !(ctx.state === 'running' && ctx.currentTime > from)) await new Promise(r => setTimeout(r, 15));
+      while (performance.now() < until && !(ctx.state === 'running' && ctx.currentTime > from)) await pause(15);
       this.silent = !(ctx.state === 'running' && ctx.currentTime > from);
     } else this.silent = true;
     return !this.silent;
+  }
+  /** How long the audio clock has been running, ms; 0 = it does not. */
+  get awakeMs(): number {
+    return this.runsFrom === null ? 0 : performance.now() - this.runsFrom;
+  }
+  /** After a cold start the first sound may come late: waits until the phone's report about its delay stands still. */
+  async settled(): Promise<void> {
+    const until = performance.now() + WAIT.coldMaxMs;
+    while (!this.silent && this.awakeMs < WAIT.coldMs && performance.now() < until && !this.look()) await pause(50);
   }
 
   private seen: number | null = null;
@@ -55,25 +139,28 @@ export class Audio {
     this.seen = ctx?.state === 'running' ? ctx.currentTime : null;
     return before !== null && this.seen !== null && this.seen > before;
   }
-  /** What the phone says it needs from the audio clock to the ear, ms; 0 = it does not say. */
-  get latency(): number {
-    return Math.round(((this.ctx?.outputLatency ?? 0) + (this.ctx?.baseLatency ?? 0)) * 1000);
+
+  /** What the phone says it needs from the audio clock to the ear, and the length of its buffer, ms. 0 = it does not say. */
+  get reported(): { output: number; base: number } {
+    const ms = (sec: number | undefined): number => Math.round((sec || 0) * 1000);
+    return { output: ms(this.ctx?.outputLatency), base: ms(this.ctx?.baseLatency) };
+  }
+  /** Reads the report; true when it stands still. */
+  look(): boolean {
+    return this.steady.add(performance.now(), this.ctx?.state === 'running' ? this.reported.output : 0);
   }
 
   async decode(bytes: Uint8Array): Promise<AudioBuffer> {
-    this.unlock();
     if (!this.ctx) throw new Error('no audio');
     return this.ctx.decodeAudioData(bytes.slice().buffer);
   }
 
   start(buffer: AudioBuffer, when: number, from: number): void {
     this.stop();
-    if (!this.ctx || !this.master || this.silent || from >= buffer.duration) return;
+    if (!this.ctx || !this.out || this.silent || from >= buffer.duration) return;
     const node = this.ctx.createBufferSource();
-    const gain = this.ctx.createGain();
-    gain.gain.value = PLAY.songGain;
     node.buffer = buffer;
-    node.connect(gain).connect(this.master);
+    node.connect(this.out.music);
     node.start(when, from);
     this.source = node;
   }
@@ -87,8 +174,8 @@ export class Audio {
   }
 
   tickAt(when: number): void {
-    const { ctx, master } = this;
-    if (!ctx || !master || this.silent) return;
+    const { ctx, out } = this;
+    if (!ctx || !out || this.silent) return;
     if (!this.click) {
       const { freq, ms, gain } = PLAY.tick;
       const n = Math.ceil((ctx.sampleRate * ms) / 1000);
@@ -98,7 +185,7 @@ export class Audio {
     }
     const node = ctx.createBufferSource();
     node.buffer = this.click;
-    node.connect(master);
+    node.connect(out.effect);
     node.start(when);
     this.ticks = this.ticks.filter(t => t.when > ctx.currentTime - 0.1);
     this.ticks.push({ node, when });
@@ -115,17 +202,18 @@ export class Audio {
 
   /** Loudest sample going out right now: tells whether there is sound at all. */
   peak(): number {
-    if (!this.meter || this.silent) return 0;
-    const data = new Float32Array(this.meter.fftSize);
-    this.meter.getFloatTimeDomainData(data);
+    if (!this.out || this.silent) return 0;
+    const { meter } = this.out;
+    const data = new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(data);
     let most = 0;
     for (const v of data) most = Math.max(most, Math.abs(v));
     return most;
   }
 
   tone(name: SoundName): void {
-    const { ctx } = this;
-    if (!ctx || ctx.state !== 'running') return;
+    const { ctx, out } = this;
+    if (!ctx || !out || ctx.state !== 'running') return;
     const d: { f: number; f2?: number; ms: number; type: OscillatorType; gain: number } = SOUND[name];
     const t = ctx.currentTime;
     const end = t + d.ms / 1000;
@@ -136,7 +224,7 @@ export class Audio {
     if (d.f2) osc.frequency.exponentialRampToValueAtTime(d.f2, end);
     amp.gain.setValueAtTime(d.gain, t);
     amp.gain.exponentialRampToValueAtTime(0.0001, end);
-    osc.connect(amp).connect(ctx.destination);
+    osc.connect(amp).connect(out.effect);
     osc.start(t);
     osc.stop(end + 0.02);
   }

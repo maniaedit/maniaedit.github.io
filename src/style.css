@@ -150,11 +150,14 @@ h1, p { margin: 0; }
 #cv { position: absolute; left: 0; top: 0; display: block; }
 /* a row of its own: nothing here may lie on the chart */
 #badges { flex: none; height: 20px; display: flex; gap: 8px; padding: 0 8px; background: #12151d; font-size: 11px; line-height: 20px; white-space: nowrap; }
-#work:not(.play) #badges:not(:has(span:not(:empty))) { display: none; }
+#badges:not(:has(span:not(:empty))) { display: none; }
 #badges .lock { padding: 0 8px; border-radius: 10px; background: #a52222; color: #fff; font-weight: 700; }
-#playPos { flex: 1 0 auto; font-size: 12px; font-weight: 400; color: #c9d0e0; font-variant-numeric: tabular-nums; }
 #badges .mute { color: #c2c9d8; }
-#work.play .edit, #work:not(.play) .playing { display: none; }
+#work.play footer.edit, #work:not(.play) .playing { display: none; }
+/* EDIT and PLAY: what both have stays where it is to the pixel, so what only one has keeps its place or shares it */
+#work.play .bar .edit { visibility: hidden; }
+#work .bar { position: relative; }
+#status { position: absolute; right: 52px; top: 0; font-size: 12px; line-height: 44px; color: #c9d0e0; }
 .row { flex: none; display: flex; }
 .row button { flex: 1 1 0; min-width: 0; border-radius: 10px; background: var(--face); border: 1px solid var(--edge); font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .row button:active, .row button.down { background: #39415a; }
@@ -170,24 +173,36 @@ h1, p { margin: 0; }
 .chips .on i { background: var(--c); color: #0d0f14; }
 .chips .on.far i { background: none; color: var(--c); border-style: dashed; opacity: .5; }
 .chips .down i { filter: brightness(1.3); }
-.row.set { height: 50px; padding: 4px 4px 0; gap: 6px; font-variant-numeric: tabular-nums; }
-.row.set button { font-size: 12.5px; }
-#tick.on, #offset.on { background: #24417f; border-color: #4d8dff; }
-.stepper { flex: 1.5 1 0; min-width: 0; display: flex; align-items: stretch; border: 1px solid var(--edge); border-radius: 10px; background: var(--face); overflow: hidden; }
+.row.set { height: 48px; padding: 4px 4px 0; gap: 6px; font-variant-numeric: tabular-nums; }
+.row.set > button { font-size: 12.5px; }
+#tick.on, #sv.on { background: #24417f; border-color: #4d8dff; }
+.stepper { flex: 1.5 1 0; min-width: 0; display: flex; align-items: stretch; box-shadow: inset 0 0 0 1px var(--edge); border-radius: 10px; background: var(--face); overflow: hidden; }
 .stepper button { flex: 0 0 44px; border: 0; border-radius: 0; font-size: 20px; background: none; }
+.stepper.off > * { opacity: .35; }
 #speed { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; line-height: 1.1; }
 #speed small { font-size: 9px; font-weight: 400; color: var(--dim); }
-#offsetRow { position: absolute; left: 0; right: 0; bottom: 0; height: 56px; display: none; align-items: center; background: rgba(18,21,29,.94); border-top: 1px solid var(--line); }
-#work.play #offsetRow.on { display: flex; }
-#offsetRow button { flex: 0 0 52px; height: 100%; font-size: 22px; }
-#slider { flex: 1 1 0; height: 100%; position: relative; }
-#slider i { position: absolute; left: 0; right: 0; top: 26px; height: 4px; border-radius: 2px; background: #39415a; }
-#slider u { position: absolute; left: 50%; top: 18px; width: 2px; height: 20px; margin-left: -1px; background: #5a6786; }
-#slider s { position: absolute; top: 1px; transform: translateX(-50%); font-size: 10px; line-height: 12px; white-space: nowrap; text-decoration: none; color: var(--dim); font-variant-numeric: tabular-nums; }
-#slider s:empty { display: none; }
-#slider s::after { content: ""; position: absolute; left: 50%; top: 13px; width: 2px; height: 24px; margin-left: -1px; background: var(--dim); }
-#slider b { position: absolute; top: 14px; width: 28px; height: 28px; margin-left: -14px; border-radius: 14px; background: #cfe0ff; }
 .inset { flex: none; height: var(--inset); }
+
+/* ---- sound ---- */
+/* 48 px high in a bar of 44: the lowest px lie on the edge of what is below, where nothing answers */
+.icon.speaker { width: 48px; height: 48px; margin-bottom: -4px; padding-bottom: 4px; position: relative; z-index: 1; }
+.speaker.on { background: #24417f; border-radius: 0 0 0 10px; }
+#home .speaker { position: absolute; right: 0; top: 0; }
+/* hangs from the top and ends above the line of the chart */
+#sound { position: absolute; left: 0; right: 0; display: none; z-index: 4; padding: 4px 12px 8px; background: #141824; border-bottom: 1px solid var(--edge); border-radius: 0 0 14px 14px; box-shadow: 0 10px 24px rgba(0,0,0,.45); font-variant-numeric: tabular-nums; }
+#sound.on { display: block; }
+#sound .track { height: 48px; outline-offset: -4px; }
+#sound .track i { top: 22px; }
+#sound .track b { top: 10px; }
+#sound .track u { top: 13px; height: 22px; background: var(--mine); }
+#sound .level { display: flex; align-items: center; }
+#sound .level > b { flex: 0 0 50px; font-size: 13.5px; }
+#sound .level strong { flex: 0 0 32px; font-size: 14px; text-align: right; }
+#sound .head { height: 48px; padding: 0 0 0; border-top: 1px solid var(--line); }
+#sound .head b { font-size: 13.5px; font-weight: 700; color: var(--text); }
+#sound .head strong { flex: 0 0 62px; font-size: 18px; white-space: nowrap; }
+#sound .line button { flex: 0 0 52px; height: 48px; border-radius: 10px; background: var(--face); border: 1px solid var(--edge); font-size: 22px; }
+#sound .line button.down { background: #39415a; }
 
 /* ---- export ---- */
 .over { position: absolute; inset: 0; display: none; z-index: 5; }
@@ -224,4 +239,5 @@ h1, p { margin: 0; }
 #report .foot { padding: 4px 4px var(--inset); }
 
 @media (max-height: 620px) { :root { --inset: 10px; } .big.first { height: 64px; } }
-@media (max-width: 340px) { .row.set button { font-size: 11.5px; letter-spacing: -.2px; } .stepper button { font-size: 20px !important; } .word { padding: 0 9px; font-size: 13px; } .word.small { padding: 0 4px; min-width: 44px; } .icon { width: 44px; } #reportText { font-size: 10.5px; } }
+@media (max-width: 340px) { .row.set > button { font-size: 11.5px; letter-spacing: -.2px; } .word { padding: 0 9px; font-size: 13px; } .word.small { padding: 0 4px; min-width: 44px; } .icon { width: 44px; } #reportText { font-size: 10.5px; }
+  #sound .head { gap: 6px; } #sound .head b { font-size: 12.5px; } #sound .head strong { flex-basis: 52px; font-size: 16px; } }

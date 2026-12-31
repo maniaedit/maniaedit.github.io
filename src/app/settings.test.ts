@@ -190,9 +190,14 @@ describe('settings of the song', () => {
     song.settings(1);
     song.setKeys(0, 8);
     expect(song.place).toBeNull(); // no chart was opened yet
-    song.chart(0).view.line = 8765.4;
-    expect(song.place).toEqual({ index: 0, time: 8765 });
-    expect(reopen(song).place).toEqual({ index: 0, time: 8765 });
+    const { view } = song.chart(0);
+    view.resize(384, 600);
+    const row = view.snap(8765.4).exact;
+    view.jump(8765.4);
+    expect(song.place).toEqual({ index: 0, time: Math.round(row) });
+    view.rest(row + 7.4); // STOP HERE leaves the picture between two rows
+    expect(song.place).toEqual({ index: 0, time: Math.round(row) });
+    expect(reopen(song).place).toEqual({ index: 0, time: Math.round(row) });
     for (const ms of [8765, 0, 24, 22, -1]) {
       song.info.set('preview', ms);
       expect(docs(song.export()).map(d => d.info.previewTime)).toEqual([ms, ms]);

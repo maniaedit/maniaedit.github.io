@@ -19,7 +19,7 @@ const file = await sampleOsz('shots 긴 이름의 지어낸 곡 모음 (Hard Eas
 await Promise.all([[384, 722, 3.75], [320, 568, 2]].map(([width, height, dpr]) => test(`screens at ${width}x${height}`, async () => {
   const { page, T, errors, context } = await open(browser, { width, height, dpr, host: 'saves' }), problems = [];
   const shot = async name => { await sleep(250); await page.screenshot({ path: `${SHOTS}/${width}-${name}.png` }); for (const p of await cut(page)) problems.push(`${name}: ${p}`); };
-  await shot('1-home');
+  await shot('1-home'); await T.tapEl('#home .speaker'); await shot('1-home-sound'); await sleep(200); await T.tapEl('#home .speaker');
   await page.setInputFiles('#file', { name: 'x.osz', mimeType: '', buffer: Buffer.from('not a zip at all') }); await sleep(300); await shot('2-broken');
   await openFile(page, file.path); await shot('3-list');
   await openChart(page); await shot('4-edit');
@@ -30,7 +30,7 @@ await Promise.all([[384, 722, 3.75], [320, 568, 2]].map(([width, height, dpr]) =
   await page.evaluate(() => { const v = window.__app.work.cur.open.view; v.ppb = 176; window.__app.work.invalidate(); });
   await T.tapEl('#workExport'); await sleep(300); await shot('7-export'); await page.locator('#sheetSave').tap(); await sleep(300); await shot('8-exported'); await page.locator('#sheetClose').tap();
   await T.goTo(8000); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(900); await shot('9-play');
-  await T.tapEl('#offset'); await shot('10-play-offset'); await T.tapEl('#stopHere');
+  await T.tapEl('#sv'); await shot('9-play-sv'); await T.tapEl('#work .speaker'); await shot('10-play-sound'); await T.tapEl('#sv'); await T.tapEl('#stopHere'); await sleep(420); await T.tapEl('#work .speaker');
   await page.locator('#workBack').tap(); await page.locator('#charts .item').nth(3).tap(); await sleep(300); g = await T.geo(); await T.tap(g.x(3), g.G.top + 100); await sleep(60); await shot('11-view-only');
   await page.locator('#work [data-report]').tap(); await shot('12-report'); await page.locator('#reportClose').tap();
   await page.locator('#workBack').tap(); await sleep(420); await page.locator('#listBack').tap(); await sleep(300); await shot('13-home-kept');

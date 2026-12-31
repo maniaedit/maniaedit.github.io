@@ -69,13 +69,6 @@ export const EDIT = {
 export const PLAY = {
   /** as in lazer: 1 to 40 by 0.1, 8 at first; held down it goes from one whole number to the next */
   speed: { start: 8, min: 1, max: 40, step: 0.1, repeatMs: 110, repeatAfterMs: 400 },
-  /** earphones: how long the picture waits for the sound, ms */
-  offset: { min: -300, max: 300, step: 5 },
-  /** judgement line, px above the bottom of the picture */
-  hitFromBottom: 72,
-  noteH: 16,
-  notePadX: 2,
-  receptorH: 16,
   /** the flash of a hit, the smaller one of a release, and the light in the lane, ms */
   hitMs: 170,
   releaseMs: 110,
@@ -95,9 +88,49 @@ export const PLAY = {
   /** the sound is looked at for this long to see whether it is really there */
   listenMs: 2500,
   listenPeak: 0.0005,
-  songGain: 0.7,
   tick: { freq: 1900, ms: 22, gain: 0.55 },
 } as const;
+
+/** Earphones: how long the picture stands still at the start, so that it begins in the moment the sound is heard. ms. */
+export const WAIT = {
+  min: 0, max: 800, step: 5,
+  /** what the phone reports about its delay counts once it has not moved by more than sameMs for steadyMs */
+  steadyMs: 200,
+  sameMs: 16,
+  /** an audio clock that began to run less than this ago is a cold start: PLAY waits for a steady report ... */
+  coldMs: 1000,
+  /** ... but no longer than this */
+  coldMaxMs: 1200,
+  /** the report is looked at this often while playing */
+  lookMs: 250,
+  /** the report is written down once more this long after PLAY */
+  againMs: 1000,
+} as const;
+
+/** The volumes of this app, 0 to 100 each; all at 100 is as loud as it gets. */
+export const VOLUME = { max: 100, start: { master: 100, music: 100, effect: 100 } } as const;
+
+/** What goes out to the phone. */
+export const SOUND_OUT = {
+  /** gain of the song at Music 100 */
+  songGain: 0.7,
+  /** samples above this are bent toward 1: song and ticks together may be louder than 1. Not below songGain. */
+  knee: 0.7,
+  /** the limiter takes samples up to this; its table has so many points, an odd number */
+  range: 2.5,
+  points: 8001,
+  /** a volume closes in on its new value with this time constant, so that it does not crackle */
+  glideSec: 0.007,
+  /**
+   * Keeps the output of the phone awake while a chart is open: earphones go to sleep in silence, and the first sound
+   * after that comes later than the others. 20 Hz at -74 dBFS: not heard, but not zero in 16 bit either, and below the
+   * -72 dBFS from where Chrome calls a page audible.
+   */
+  awake: { hz: 20, gain: 0.0002 },
+} as const;
+
+/** The sliders of the sound panel. The panel does not scroll. */
+export const SLIDER = { slopPx: 6, flat: 1 } as const;
 
 /** The strip for jumping. Nothing starts within edgePx of the screen's sides: that is Android's back gesture. */
 export const STRIP = {

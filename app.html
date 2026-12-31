@@ -11,6 +11,7 @@
   <body>
     <div id="app">
       <section id="home" class="screen on">
+        <button type="button" class="icon speaker" data-sound></button>
         <div class="lanes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div id="homeMain">
           <p id="homeNote" role="status"></p>
@@ -24,7 +25,7 @@
       </section>
 
       <section id="list" class="screen">
-        <header class="bar"><button type="button" class="icon" id="listBack" aria-label="뒤로"></button><h1 id="fileName"></h1><button type="button" class="word" id="listExport"></button></header>
+        <header class="bar"><button type="button" class="icon" id="listBack" aria-label="뒤로"></button><h1 id="fileName"></h1><button type="button" class="word" id="listExport"></button><button type="button" class="icon speaker" data-sound></button></header>
         <div id="charts" class="scroll"></div>
         <div class="foot"><div class="row main"><button type="button" id="toInfo"></button><button type="button" id="toMake"></button></div><div class="under"><span class="warn" data-unkept></span><button type="button" class="plain" data-report></button></div></div>
       </section>
@@ -47,17 +48,18 @@
       </section>
 
       <section id="work" class="screen">
-        <header class="bar edit">
-          <button type="button" class="icon" id="workBack"></button>
+        <header class="bar">
+          <button type="button" class="icon edit" id="workBack"></button>
           <div id="where"><b></b><span></span></div>
-          <button type="button" class="word small" data-report></button>
-          <button type="button" class="word" id="workExport"></button>
+          <span id="status" class="playing" role="status"></span>
+          <button type="button" class="word small edit" data-report></button>
+          <button type="button" class="word edit" id="workExport"></button>
+          <button type="button" class="icon speaker" data-sound></button>
         </header>
-        <div id="badges"><b id="playPos" class="playing"></b><span class="lock edit" id="lock"></span><span class="warn" data-unkept></span><span class="mute" id="mute"></span></div>
+        <div id="badges"><span class="lock" id="lock"></span><span class="warn" data-unkept></span><span class="mute" id="mute"></span></div>
         <canvas id="strip"></canvas>
         <div id="stage">
           <canvas id="cv"></canvas>
-          <div id="offsetRow" class="playing"><button type="button" data-step="-1">−</button><div id="slider"><i></i><u></u><s></s><b></b></div><button type="button" data-step="1">+</button></div>
         </div>
         <footer class="edit">
           <div class="row chips" id="chips"></div>
@@ -66,13 +68,15 @@
         <footer class="playing">
           <div class="row set">
             <button type="button" id="tick"></button>
+            <button type="button" id="sv"></button>
             <div class="stepper"><button type="button" id="slower">−</button><span id="speed"></span><button type="button" id="faster">+</button></div>
-            <button type="button" id="offset"></button>
           </div>
           <div class="row main"><button type="button" id="stopBack"></button><button type="button" id="stopHere" class="go"></button></div>
         </footer>
         <div class="inset"></div>
       </section>
+
+      <div id="sound" role="group"></div>
 
       <div id="sheet" class="over">
         <div class="shade"></div>

@@ -65,14 +65,18 @@ const guard = { x: 0, y: 0, until: 0, dead: -1 };
 export function guardDoubleTap(): void {
   Object.assign(guard, last, { until: performance.now() + PLAY.guardMs });
 }
+/** This touch has done what it was for: nothing under it gets it, nor the click that follows. */
+export function swallow(e: PointerEvent): void {
+  guard.dead = e.pointerId;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}
 export function watchDoubleTaps(): void {
   document.addEventListener('pointerdown', e => {
     Object.assign(last, { x: e.clientX, y: e.clientY });
     guard.dead = -1;
     if (eventTime(e) >= guard.until || Math.hypot(e.clientX - guard.x, e.clientY - guard.y) >= PLAY.guardPx) return;
-    guard.dead = e.pointerId;
-    e.preventDefault();
-    e.stopImmediatePropagation();
+    swallow(e);
   }, true);
   document.addEventListener('click', e => {
     if (e.detail === 0 || (e as PointerEvent).pointerId !== guard.dead) return;

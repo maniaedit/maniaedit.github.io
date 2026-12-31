@@ -102,9 +102,19 @@ export class EditView {
     const row = this.grid.rowOf(tick);
     return (row.to - row.from) * this.pxPerMs;
   }
+  /**
+   * Height of the ordinary rows on the line. Notes are drawn by it and must not blink while the chart runs: so neither
+   * a lower last row before a red line counts, nor a section that is lower than a note.
+   */
+  get pitch(): number {
+    const { sections } = this.grid;
+    let { index } = this.grid.sectionAt(this.view);
+    while (index > 0 && (sections[index]!.end - sections[index]!.time) * this.pxPerMs < EDIT.noteH) index--;
+    return (sections[index]!.beatLength * this.pxPerMs) / this.divIn(index);
+  }
   /** Bars never reach out of their row, so a bar on the grid is always inside the cell that hits it. */
-  noteH(tick: Tick = this.snap(this.view)): number {
-    return clamp(this.rowPx(tick) - EDIT.noteGap, EDIT.noteMinH, EDIT.noteH);
+  noteH(rowPx: number = this.pitch): number {
+    return clamp(rowPx - EDIT.noteGap, EDIT.noteMinH, EDIT.noteH);
   }
 
   /** The nearest tick that can be scrolled to and written on. */
@@ -130,7 +140,7 @@ export class EditView {
   // ---- what is where ----
   private reach(tick: Tick): number {
     const row = this.grid.rowOf(tick);
-    return Math.max(this.noteH(tick) / 2 / this.pxPerMs, Math.min(EDIT.minGapMs, (row.to - row.from) / 2));
+    return Math.max(this.noteH(this.rowPx(tick)) / 2 / this.pxPerMs, Math.min(EDIT.minGapMs, (row.to - row.from) / 2));
   }
   /** The note that takes this cell: its head, its tail or its body lies on the line. */
   occupant(col: number, tick: Tick): Note | null {
@@ -153,7 +163,7 @@ export class EditView {
    */
   hit(col: number, time: number, tick: Tick): Note | null {
     const row = this.grid.rowOf(tick);
-    const bar = this.noteH(tick) / 2 / this.pxPerMs;
+    const bar = this.noteH(this.rowPx(tick)) / 2 / this.pxPerMs;
     const own = Math.abs(time - tick.exact);
     let best = this.occupant(col, tick);
     let bestD = best ? Math.min(own, distance(best, time)) : own;
@@ -231,6 +241,12 @@ export class EditView {
   // ---- motion ----
   jump(time: number): void {
     this.line = this.view = this.snap(time).exact;
+    this.flinging = false;
+    this.step = null;
+  }
+  /** Playing stopped here: the picture stays as it is, on a row or not, until something moves it. */
+  rest(time: number): void {
+    this.line = this.view = clamp(time, this.from, this.to);
     this.flinging = false;
     this.step = null;
   }

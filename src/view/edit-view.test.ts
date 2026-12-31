@@ -147,6 +147,26 @@ describe('EditView', () => {
     expect(v.endOf(start, 4).time).toBe(1100);
   });
 
+  it('rests where playing stopped, on a row or not, and goes back to the rows with the next move', () => {
+    const v = make([]);
+    v.rest(1234.5);
+    expect([v.view, v.line, v.advance(0.016)]).toEqual([1234.5, 1234.5, false]);
+    v.setDiv(8);
+    expect(v.line).toBe(1250);
+    v.rest(99_999);
+    expect(v.view).toBe(20_000);
+  });
+
+  it('draws notes as high all through a section, and past one that is lower than a note', () => {
+    const v = make([], [red(0, 400), red(1030, 3), red(1036, 400), red(3036, 100)]);
+    const at = (time: number): number => {
+      v.rest(time);
+      return v.noteH();
+    };
+    expect([0, 1015, 1029, 1031, 1035, 1040, 2000].map(at)).toEqual([14, 14, 14, 14, 14, 14, 14]);
+    expect(at(3100)).toBeCloseTo(44 / 4 - 2);
+  });
+
   it('stays inside the song, on a row', () => {
     const v = make([], [red(130, 400)]);
     expect(v.snap(-500).exact).toBe(30);

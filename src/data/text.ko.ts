@@ -21,9 +21,18 @@ export const TEXT = {
   noSound: '소리 없음',
   tick: 'TICK',
   speed: 'SPEED',
-  offset: 'OFFSET',
-  /** the delay the phone itself reports, on the OFFSET slider */
-  latency: '지연',
+  /** PLAY with or without SV */
+  sv: 'SV',
+  // --- the sound panel ---
+  sound: '소리',
+  master: 'Master',
+  music: 'Music',
+  effect: 'Effect',
+  /** how long the picture stands still at the start of PLAY, for the delay of earphones */
+  wait: '시작 대기',
+  /** the delay the phone itself reports; a tap takes it over */
+  /** while the picture waits */
+  waiting: '대기',
   stopHere: '여기서 멈춤',
   stopBack: '시작 위치로',
   viewOnly: '보기 전용',

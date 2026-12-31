@@ -2,12 +2,12 @@
 import type { Divisor } from '../core/time';
 import { readEntry } from '../core/zip';
 import { GRID } from '../core/numbers';
-import { EDIT, PLAY } from '../data/config';
+import { EDIT, PLAY, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import { $, BACK, el, eventTime, press as pressAnywhere } from '../view/dom';
 import { EditDrawer } from '../view/edit-draw';
-import { clamp } from '../view/edit-view';
 import { Gestures } from '../view/gestures';
+import { HitLight } from '../view/hit-light';
 import { Paint } from '../view/paint';
 import { type PlayChart, PlayDrawer } from '../view/play-draw';
 import { Strip } from '../view/strip';
@@ -31,6 +31,7 @@ export class Work {
   private readonly stage = $('stage');
   private readonly paint = new Paint($<HTMLCanvasElement>('cv'));
   private readonly playDrawer = new PlayDrawer(this.paint);
+  private readonly light = new HitLight(this.paint);
   private readonly strip: Strip;
   cur: Current | null = null;
   player: Player | null = null;
@@ -42,7 +43,9 @@ export class Work {
   /** No footer button near x acts before `until`; none at all when playing ended by itself, nor a touch on the chart. */
   private quiet: { until: number; x: number | null } = { until: 0, x: null };
   private pressX: number | null = null;
+  /** The chart answers no finger that lands before this, nor one that lands beside a finger it did not answer. */
   private chartQuiet = 0;
+  private readonly unheard = new Set<number>();
   private raf = 0;
   private lastFrame = 0;
   private moving = false;
@@ -61,7 +64,7 @@ export class Work {
         }
       },
       move: t => {
-        if (this.player) this.player.scrub(t);
+        if (this.player) this.player.scrub((this.playTime = t));
         else if (this.cur) {
           const v = this.cur.open.view;
           v.view = v.line = t;
@@ -98,6 +101,7 @@ export class Work {
     $('stopBack').textContent = TEXT.stopBack;
     $('stopHere').textContent = TEXT.stopHere;
     $('tick').textContent = TEXT.tick;
+    $('sv').textContent = TEXT.sv;
     // The two footers lie in the same place: right after they changed, a press there was meant for the other one.
     const press: typeof pressAnywhere = (b, act, repeat) =>
       pressAnywhere(b, (at, x, again) => {
@@ -133,53 +137,27 @@ export class Work {
     };
     press($('slower'), speed(-step), { afterMs, everyMs });
     press($('faster'), speed(step), { afterMs, everyMs });
-    press($('offset'), () => {
-      $('offsetRow').classList.toggle('on');
+    press($('sv'), () => {
+      setPrefs({ sv: !prefs.sv });
       this.showSettings();
+      this.invalidate();
     });
-    for (const b of document.querySelectorAll<HTMLElement>('#offsetRow [data-step]'))
-      press(b, () => this.setOffset(prefs.offset + Number(b.dataset.step) * PLAY.offset.step), { afterMs, everyMs });
-    const slider = $('slider');
-    const slide = (e: PointerEvent): void => {
-      const r = slider.getBoundingClientRect();
-      const { min, max } = PLAY.offset;
-      const ms = min + clamp((e.clientX - r.left) / r.width, 0, 1) * (max - min);
-      this.setOffset(Math.abs(ms) < 6 ? 0 : Math.round(ms));
-    };
-    let finger: number | null = null;
-    slider.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      finger = e.pointerId;
-      try {
-        slider.setPointerCapture(e.pointerId);
-      } catch { /* the finger is already gone */ }
-      slide(e);
-    });
-    slider.addEventListener('pointermove', e => {
-      if (e.pointerId === finger) slide(e);
-    });
-    for (const type of ['pointerup', 'pointercancel'] as const) slider.addEventListener(type, () => (finger = null));
     this.showSettings();
   }
 
-  private setOffset(ms: number): void {
-    setPrefs({ offset: ms });
-    this.player?.clock.setVisualOffset(prefs.offset);
-    this.showSettings();
+  /** The wait was changed, maybe while playing: the picture moves, the sound goes on. */
+  waitChanged(): void {
+    this.player?.clock.setVisualOffset(prefs.wait);
+    this.invalidate();
   }
   private showSettings(): void {
     $('tick').classList.toggle('on', prefs.tick);
+    $('sv').classList.toggle('on', prefs.sv);
     $('speed').innerHTML = '';
     $('speed').append(prefs.speed.toFixed(1), el('small', '', TEXT.speed));
-    const sign = prefs.offset > 0 ? '+' : '';
-    $('offset').textContent = `${TEXT.offset} ${sign}${prefs.offset}`;
-    $('offset').classList.toggle('on', $('offsetRow').classList.contains('on'));
-    const { min, max } = PLAY.offset;
-    const mark = document.querySelector('#slider s') as HTMLElement;
-    const { latency } = audio;
-    mark.textContent = latency > 0 && latency <= max ? `${TEXT.latency} ${latency}` : '';
-    mark.style.left = `${((latency - min) / (max - min)) * 100}%`;
-    (document.querySelector('#slider b') as HTMLElement).style.left = `${((prefs.offset - min) / (max - min)) * 100}%`;
+    // SPEED belongs to the scroll with SV; without it the zoom of EDIT counts
+    $('speed').parentElement!.classList.toggle('off', !prefs.sv);
+    for (const id of ['slower', 'faster']) $<HTMLButtonElement>(id).disabled = !prefs.sv;
   }
   private setSnap(div: Divisor): void {
     setPrefs({ div });
@@ -231,7 +209,8 @@ export class Work {
     };
     cv.addEventListener('pointerdown', e => {
       e.preventDefault();
-      if (this.player || this.starting || !this.cur || eventTime(e) < this.chartQuiet) return;
+      if (this.player || this.starting || !this.cur) return;
+      if (eventTime(e) < this.chartQuiet || this.unheard.size) return void this.unheard.add(e.pointerId);
       try {
         cv.setPointerCapture(e.pointerId);
       } catch { /* the finger is already gone */ }
@@ -243,7 +222,16 @@ export class Work {
         this.cur?.gestures.up(e.pointerId, info(e).t, type === 'pointercancel');
         this.showMarks();
       });
-    addEventListener('blur', () => this.cur?.gestures.cancelAll());
+    for (const type of ['pointerup', 'pointercancel'] as const) document.addEventListener(type, e => this.unheard.delete(e.pointerId), true);
+    addEventListener('blur', () => {
+      this.unheard.clear();
+      this.cur?.gestures.cancelAll();
+    });
+  }
+  /** This finger on the chart meant something else (it closed a panel): so does the rest of its hand. */
+  ignore(finger: number): void {
+    this.unheard.add(finger);
+    this.chartQuiet = performance.now() + PLAY.guardMs;
   }
 
   /**
@@ -264,6 +252,7 @@ export class Work {
   // ---- opening a chart ----
   open(song: Song, index: number, time?: number): void {
     this.close();
+    audio.hold(true);
     const open = song.chart(index);
     const gestures = new Gestures(open.view, open.editable, {
       sound: name => audio.tone(name),
@@ -292,8 +281,8 @@ export class Work {
       to: 1,
       reds: open.grid.sections.map(s => s.time),
       range: () => {
-        if (this.player && this.playChart) return this.playDrawer.range(this.playChart, this.now(), prefs.speed);
         const v = open.view;
+        if (this.playChart && prefs.sv) return this.playDrawer.range(this.playChart, this.now(), prefs.speed, v.lineY);
         return { from: v.timeAtY(v.H), to: v.timeAtY(0) };
       },
       now: () => (this.player ? this.now() : open.view.view),
@@ -314,6 +303,7 @@ export class Work {
     this.collect();
     this.cur = null;
     this.strip.release();
+    audio.hold(false);
   }
   /** Adds the counts of the open chart to the totals. */
   collect(): void {
@@ -372,10 +362,16 @@ export class Work {
     if (!sound.settled) void sound.ready.then(() => setTimeout(show));
   }
 
-  /** "No sound": the file has none that can be played, or this playback goes without. */
+  /** The file has no sound that can be played. */
   private showMute(): void {
     const { sound } = this;
-    this.mark($('mute'), (sound?.settled && !sound.buffer) || (this.player && audio.silent) ? TEXT.noSound : '');
+    this.mark($('mute'), sound?.settled && !sound.buffer ? TEXT.noSound : '');
+  }
+  /** In PLAY, in the place of buttons that only EDIT has: this playback goes without sound, or the picture waits for it. */
+  private showStatus(): void {
+    const { player } = this;
+    const text = !player ? '' : audio.silent && this.sound?.buffer ? TEXT.noSound : player.waiting && prefs.wait ? TEXT.waiting : '';
+    if ($('status').textContent !== text) $('status').textContent = text;
   }
 
   // ---- playing ----
@@ -383,7 +379,7 @@ export class Work {
     if (this.root.classList.contains('play') !== play) this.quiet = { until: performance.now() + PLAY.guardMs, x: this.pressX };
     this.root.classList.toggle('play', play);
     $('play').textContent = TEXT.play;
-    if (!play) $('offsetRow').classList.remove('on');
+    this.showStatus();
     this.showSettings();
     this.layout();
   }
@@ -391,43 +387,52 @@ export class Work {
     const { cur, sound } = this;
     if (!cur || !sound || this.player) return;
     if (this.starting) {
-      if (performance.now() - this.starting < PLAY.guardMs) return; // a double tap
-      this.starting = 0; // pressed again while waiting: never mind
+      // it starts in a moment by itself; and a double tap is one press
+      if (sound.settled || performance.now() - this.starting < PLAY.guardMs) return;
+      this.starting = 0; // pressed again while the song is being opened: never mind
       $('play').textContent = TEXT.play;
       return;
     }
     const turn = (this.starting = performance.now() || 1);
     cur.gestures.cancelAll();
     this.strip.release();
-    cur.open.view.jump(cur.open.view.line);
+    const { view } = cur.open;
+    view.stopFling(); // from the row that is there now, not from where it was going
+    if (view.view !== view.line) view.jump(view.line);
+    this.invalidate();
     if (!sound.settled) $('play').textContent = TEXT.loading;
     const t0 = performance.now();
+    const { awakeMs } = audio;
     const [buffer, heard] = await Promise.all([sound.ready, audio.ready()]);
+    const t1 = performance.now();
+    if (heard && audio.awakeMs < WAIT.coldMs && this.starting === turn) {
+      $('play').textContent = TEXT.waiting;
+      await audio.settled();
+    }
     if (this.starting !== turn || this.cur !== cur) return;
     this.starting = 0;
     if (document.hidden) {
       $('play').textContent = TEXT.play;
       return;
     }
-    const { ctx } = audio;
     log.plays++;
     log.audio = {
-      state: heard ? 'running' : `silent (${ctx?.state ?? 'none'})`,
+      state: heard ? 'running' : `silent (${audio.ctx?.state ?? 'none'})`,
       startMs: Math.round(performance.now() - t0),
+      awakeMs: Math.round(awakeMs),
+      coldMs: Math.round(performance.now() - t1),
       peak: 0,
-      output: Math.round((ctx?.outputLatency ?? 0) * 1000),
-      base: Math.round((ctx?.baseLatency ?? 0) * 1000),
+      later: null,
+      ...audio.reported,
     };
-    this.startLine = cur.open.view.line;
+    this.startLine = view.line;
     this.playChart = cur.open.playChart();
     // a note on the start line may be written a ms before it: start just ahead of it
-    this.player = new Player(buffer, this.playChart.notes, Math.floor(this.startLine) - PLAY.startEarlyMs, prefs.offset, prefs.tick, () => this.ended('here'), () => {
+    this.player = new Player(buffer, this.playChart.notes, Math.floor(this.startLine) - PLAY.startEarlyMs, this.startLine, prefs.wait, prefs.tick, () => this.ended('here'), () => {
       if (log.audio) log.audio.state = 'running late';
-      this.showMute();
     });
-    this.playTime = this.player.from;
+    this.playTime = this.startLine;
     this.setMode(true);
-    this.showMute();
     this.lastFrame = 0;
     void this.keepAwake();
     this.invalidate();
@@ -443,12 +448,12 @@ export class Work {
     const { player, cur } = this;
     if (!player || !cur) return;
     this.strip.release();
-    const at = player.stop();
+    player.stop();
     this.player = null;
     this.playChart = null;
-    cur.open.view.jump(where === 'here' ? at : this.startLine);
+    // what was on the screen last is what stays there
+    cur.open.view.rest(where === 'here' ? this.playTime : this.startLine);
     this.setMode(false);
-    this.showMute();
     this.wake?.release().catch(() => {});
     this.wake = null;
     this.invalidate();
@@ -491,14 +496,22 @@ export class Work {
     const t0 = performance.now();
     let again: boolean;
     if (this.player && this.playChart) {
-      const now = (this.playTime = this.player.time(t));
-      this.playDrawer.draw(this.playChart, now, prefs.speed);
+      const { player, playChart, light } = this;
+      const { view } = cur.open;
+      const now = (this.playTime = player.time(t));
+      light.look(playChart.notes, playChart.lanes, view.lineY, now, player.since, player.still);
+      if (prefs.sv) this.playDrawer.draw(playChart, now, player.waiting ? player.since : now, prefs.speed, view.lineY, light);
+      else {
+        view.view = now;
+        cur.drawer.draw(light);
+      }
       if (now > cur.open.endTime + PLAY.endMs && !this.player.scrubbing) {
         this.ended('back'); // whoever checks the last section wants to go on there
         return;
       }
       this.strip.draw();
       this.showTime(now, t);
+      this.showStatus();
       again = !this.player.scrubbing;
       log.play.add(performance.now() - t0, t, this.moving && again);
     } else {
@@ -523,7 +536,7 @@ export class Work {
     const text = `${clockText(ms + 0.001)}  ·  ${TEXT.measure}${this.cur!.open.measureAt(ms)}`;
     if (text === this.lastText) return;
     this.lastText = text;
-    (this.player ? $('playPos') : $('where').lastElementChild!).textContent = text;
+    $('where').lastElementChild!.textContent = text;
   }
   /** For the scripted tests. */
   state(): Record<string, unknown> {

@@ -223,10 +223,11 @@ export class Song {
     this.lastOpened = index;
     return c;
   }
-  /** Where a chart was last left in EDIT, also on an earlier visit. Never before 0. */
+  /** Where a chart was last left in EDIT, also on an earlier visit: the row there, for PLAY may stop between two. Never before 0. */
   get place(): KeptSong['place'] {
     if (this.lastOpened === null) return this.keptPlace;
-    return { index: this.lastOpened, time: Math.max(0, Math.round(this.charts.get(this.lastOpened)!.view.line)) };
+    const { view } = this.charts.get(this.lastOpened)!;
+    return { index: this.lastOpened, time: Math.max(0, Math.round(view.snap(view.line).exact)) };
   }
 
   /** Goes up with every edit of anything: compare it to know whether something changed. */

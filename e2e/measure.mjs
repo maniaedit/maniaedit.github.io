@@ -13,12 +13,16 @@ for (const [name, slow] of [['no throttling', 1], ['CPU 4x slower', 4]]) {
       for (let i = 0; i < 90; i++) { view.jump(20000 + i * 1500); w.moving = true; w.invalidate(); await new Promise(requestAnimationFrame); }
       out[k] = [...c.cost]; out[k + 'Gap'] = [...c.gap]; }
     view.ppb = 176; return out; });
-  await T.goTo(60000); await page.evaluate(() => { window.__log.play.cost.length = 0; window.__log.play.gap.length = 0; window.__log.play.n = 0; });
-  await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(6000); const play = await page.evaluate(() => ({ cost: [...window.__log.play.cost], gap: [...window.__log.play.gap] })); await T.tapEl('#stopHere');
+  const plays = {};
+  for (const mode of ['SV off', 'SV on']) {
+    await T.goTo(60000); await page.evaluate(() => { window.__log.play.cost.length = 0; window.__log.play.gap.length = 0; window.__log.play.n = 0; }); await sleep(420);
+    await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(420); if (mode === 'SV on') await T.tapEl('#sv'); await page.evaluate(() => { window.__log.play.cost.length = 0; window.__log.play.gap.length = 0; window.__log.play.n = 0; });
+    await sleep(6000); plays[mode] = await page.evaluate(() => ({ cost: [...window.__log.play.cost], gap: [...window.__log.play.gap] })); await T.tapEl('#stopHere');
+  }
   await page.evaluate(() => { window.__log.save.buildMs = 0; window.__log.save.ms = 0; }); await T.goTo(60000); await T.tapAt(1, 60300); await sleep(1500); const save = await page.evaluate(() => window.__log.save);
   t = Date.now(); await page.locator('#workExport').tap(); await sleep(50); const ex = await page.evaluate(() => { const t0 = performance.now(), b = window.__app.song.export(); return [performance.now() - t0, b.length]; });
   console.log(`${name}: list ${list} ms, chart+sound ${chart} ms, export ${f(ex[0])} ms for ${(ex[1] / 1048576).toFixed(0)} MB, autosave text ${save.buildMs} ms, write ${save.ms} ms`);
-  console.log(`  play ${play.cost.length} frames: script cost median ${f(q(play.cost, .5))} p95 ${f(q(play.cost, .95))} max ${f(q(play.cost, 1))} ms; gap median ${f(q(play.gap, .5))} p95 ${f(q(play.gap, .95))} max ${f(q(play.gap, 1))} ms`);
+  for (const [mode, play] of Object.entries(plays)) console.log(`  play, ${mode}: ${play.cost.length} frames: script cost median ${f(q(play.cost, .5))} p95 ${f(q(play.cost, .95))} max ${f(q(play.cost, 1))} ms; gap median ${f(q(play.gap, .5))} p95 ${f(q(play.gap, .95))} max ${f(q(play.gap, 1))} ms`);
   console.log(`  edit draw 176 px/beat median ${f(q(cost.edit, .5))} p95 ${f(q(cost.edit, .95))}; 44 px/beat median ${f(q(cost.editOut, .5))} p95 ${f(q(cost.editOut, .95))} ms; gaps median ${f(q(cost.editGap, .5))} / ${f(q(cost.editOutGap, .5))} ms`, errors);
   console.log('  ' + (await page.evaluate(() => window.__log.decode && JSON.stringify(window.__log.decode))));
   await context.close();

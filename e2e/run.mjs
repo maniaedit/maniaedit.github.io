@@ -164,33 +164,33 @@ run('play, seek, stop here and stop back; touches while playing write nothing; t
   assert.deepStrictEqual(await T.notes(), before);
   const b = await page.locator('#strip').boundingBox(); await T.drag(b.x + 100, b.y + 22, b.x + 250, b.y + 22); await sleep(400);     // seek
   const s2 = await T.state(), want = (250 - 32) / (384 - 64) * (s2.to - s2.from) + s2.from; assert(s2.time > want && s2.time < want + 1200, `seek to ${want}, now ${s2.time}`);
-  await T.tapEl('#stopHere'); let s = await T.settle(); assert.strictEqual(s.mode, 'edit'); assert(Math.abs(s.line - s2.time) < 900); assert(Math.abs((s.line - 1000) / 100 % 1) < 1e-6);
+  await T.tapEl('#stopHere'); let s = await T.settle(); assert.strictEqual(s.mode, 'edit'); assert(Math.abs(s.line - s2.time) < 900); assert.strictEqual(s.line, s.time, 'the picture stays where it was stopped');
+  { const { G } = await T.geo(); await T.drag(200, G.top + 150, 200, G.top + 230); s = await T.settle(); assert(Math.abs((s.line - 1000) / 100 % 1) < 1e-6, 'after a scroll it is on a row again'); }
   await T.goTo(5000); await sleep(400); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(700); await T.tapEl('#stopBack'); s = await T.settle(); assert.strictEqual(s.line, 5000);
   assert.deepStrictEqual(await T.notes(), before);
   const a = await page.evaluate(() => window.__log.audio); assert.strictEqual(a.state, 'running'); assert(a.peak > 0.01, `silent: ${a.peak}`);
 });
-run('earphone offset moves only the picture and is not in the file; speed and tick switch while playing; the song ends by itself', { host: 'saves' }, async c => {
+run('the wait moves only the picture and is not in the file; speed and tick switch while playing; the song ends by itself', { host: 'saves' }, async c => {
   const { page, T } = c;
-  await page.evaluate(() => { const p = AudioContext.prototype, r = p.resume, seen = new Set(); p.resume = function () { seen.add(this); return r.call(this); }; const n = AudioNode.prototype, k = n.connect; n.connect = function (...a) { if (this.context instanceof AudioContext) seen.add(this.context); return k.apply(this, a); }; window.__audioNow = () => [...seen][0].currentTime; });
-  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#offset');
-  const b = await page.locator('#slider').boundingBox(); await T.drag(b.x + b.width / 2, b.y + 28, b.x + b.width - 1, b.y + 28);
+  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#work .speaker'); const track = page.locator('#sound .line .track');
+  const b = await track.boundingBox(); await T.drag(b.x + 10, b.y + 24, b.x + b.width + 16, b.y + 24);
   // how far the drawn time is behind the song time of the sound (whole frames and audio blocks make it a little uneven)
-  const lag = () => page.evaluate(async () => { const w = window.__app.work, all = []; for (let i = 0; i < 21; i++) { await new Promise(requestAnimationFrame); all.push(w.player.clock.songTime(window.__audioNow()) - w.playTime); } return all.sort((a, b) => a - b)[10]; });
-  await sleep(300); const max = await lag(); assert(Math.abs(max - 300) < 30, `the picture is ${max} ms behind at the right end`);
-  await T.tapEl('#offsetRow button:first-of-type'); await T.drag(b.x + b.width - 1, b.y + 28, b.x + 1, b.y + 28); await sleep(300); const min = await lag(); assert(Math.abs(min + 300) < 30, `${min} ms at the left end`);
-  for (let i = 0; i < 3; i++) await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.3/); const fast = await page.locator('#faster').boundingBox(); await T.tap(fast.x + 20, fast.y + 20, 700); assert.match(await page.locator('#speed').innerText(), /^1[0-3]\.0/); await T.tapEl('#tick');
+  const lag = () => page.evaluate(async () => { const w = window.__app.work, all = []; for (let i = 0; i < 21; i++) { await new Promise(requestAnimationFrame); all.push(w.player.clock.songTime(window.__audio.now()) - w.playTime); } return all.sort((a, b) => a - b)[10]; });
+  await sleep(600); const max = await lag(); assert(Math.abs(max - 800) < 30, `the picture is ${max} ms behind at the right end`);
+  await T.drag(b.x + b.width - 1, b.y + 24, b.x - 20, b.y + 24); await sleep(300); const min = await lag(); assert(Math.abs(min) < 30, `${min} ms at the left end`);
+  await T.tapEl('#work .speaker'); await T.tapEl('#sv'); for (let i = 0; i < 3; i++) await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.3/); const fast = await page.locator('#faster').boundingBox(); await T.tap(fast.x + 20, fast.y + 20, 700); assert.match(await page.locator('#speed').innerText(), /^1[0-3]\.0/); await T.tapEl('#tick');
   const st = await page.locator('#strip').boundingBox(); await T.tap(st.x + 384 - 34, st.y + 22); await sleep(1800); assert.strictEqual((await T.state()).mode, 'edit', 'ended');
   await exportNow(page); const [f] = await saved(page); assert(Buffer.from(f.bytes).equals(Buffer.from(set.bytes)));
 });
 for (const width of [384, 320])
-  run(`marks and the readout lie beside the chart, not on it, ${width} px`, { width, height: 640 }, async c => {
+  run(`marks lie beside the chart, not on it, the same in PLAY, ${width} px`, { width, height: 640 }, async c => {
     const { page, T } = c; await start(c);
     const look = () => page.evaluate(() => {
       const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
       return { chart: box(document.querySelector('#cv')), strip: box(document.querySelector('#strip')), width: innerWidth, texts: [...document.querySelectorAll('#badges > *')].filter(e => e.textContent && e.offsetParent).map(e => { const r = document.createRange(); r.selectNodeContents(e); return [e.textContent, ...box(r)]; }) };
     });
     const check = (l, want) => {
-      assert.deepStrictEqual(l.texts.map(t => t[0].replace(/^\d.*M\d+$/, 'time')), want);
+      assert.deepStrictEqual(l.texts.map(t => t[0]), want);
       let right = 0; for (const [text, x0, , x1, y1] of l.texts) { assert(x0 >= right && x1 <= l.width, `${text} ${x0}-${x1} after ${right}`); right = x1; assert(y1 <= l.strip[1] + 1 && y1 <= l.chart[1], `${text} reaches down to ${y1}`); }
     };
     check(await look(), []);
@@ -198,8 +198,10 @@ for (const width of [384, 320])
     check(await look(), ['이 화면을 닫으면 사라짐', '소리 없음']);
     // what is drawn is still what is hit
     await T.tapAt(3, 1200); assert((await T.notes()).includes('3:1200'));
-    await T.tapEl('#play'); await T.playing(); await page.evaluate(() => { document.querySelector('#mute').textContent = '소리 없음'; }); await sleep(200); check(await look(), ['time', '이 화면을 닫으면 사라짐', '소리 없음']);
-    await page.evaluate(() => { document.querySelector('#playPos').textContent = '12:34.56  ·  M1234'; }); const l = await look(); assert(l.texts.at(-1)[3] <= width);
+    const was = await look(); await T.tapEl('#play'); await T.playing(); assert.deepStrictEqual(await look(), was);
+    // the longest time there is, and what PLAY says beside it
+    const [t, st] = await page.evaluate(() => { document.querySelector('#where span').textContent = '12:34.567  ·  M1234'; document.querySelector('#status').textContent = '소리 없음'; return [document.querySelector('#where span'), document.querySelector('#status')].map(e => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return [b.left, b.right]; }); }); assert(t[1] < st[0] && st[1] <= width - 48, `${t} ${st}`);
+    await T.tapEl('#stopHere'); const gap = await page.evaluate(() => { document.querySelector('#where span').textContent = '12:34.567  ·  M1234'; const r = document.createRange(); r.selectNodeContents(document.querySelector('#where span')); return document.querySelector('#work [data-report]').getBoundingClientRect().left - r.getBoundingClientRect().right; }); assert(gap >= 0, `${gap} px beside the time in EDIT`);
   });
 run('a mark that comes up under a thumb waits for it; the tap still counts', {}, async c => {
   const { page, T } = c; await start(c); const g = await T.geo(); await T.down(1, g.x(3), g.y(1200) + 5);
@@ -233,15 +235,10 @@ run('audio that is slow to come back: the song joins in, and "no sound" goes awa
   const { page, T } = c;
   await page.evaluate(() => { const p = AudioContext.prototype, r = p.resume; window.__block = false; p.resume = function () { return window.__block ? new Promise(() => {}) : r.call(this); }; const o = BaseAudioContext.prototype, d = o.decodeAudioData; o.decodeAudioData = function (...a) { window.__ctx = this; return d.apply(this, a); }; window.__starts = []; const q = AudioBufferSourceNode.prototype, s = q.start; q.start = function (w, f) { if (this.buffer.duration > 1) window.__starts.push([w, f]); return s.call(this, w, f); }; });
   await start(c); await T.goTo(5000); await page.evaluate(async () => { window.__app.work.cur; window.__block = true; await window.__ctx.suspend(); });
-  await T.tapEl('#play'); await page.waitForSelector('#work.play'); assert.strictEqual(await page.locator('#mute').innerText(), '소리 없음'); await sleep(500); assert((await T.state()).time > 5250); assert.strictEqual(await page.evaluate(() => window.__starts.length), 0);
+  await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(60); assert.strictEqual(await page.locator('#status').innerText(), '소리 없음'); assert.strictEqual(await page.locator('#mute').innerText(), '', 'the file has a sound'); await sleep(500); assert((await T.state()).time > 5250); assert.strictEqual(await page.evaluate(() => window.__starts.length), 0);
   await page.evaluate(() => { window.__block = false; return window.__ctx.resume(); }); await sleep(600);
   const r = await page.evaluate(() => { const { player } = window.__app.work, [when, from] = window.__starts[0]; return { n: window.__starts.length, off: Math.abs(when - player.clock.audioTimeOf(from * 1000)), lag: player.clock.songTime(window.__ctx.currentTime) - window.__app.work.playTime }; });
-  assert.strictEqual(r.n, 1); assert(r.off < 1e-6 && Math.abs(r.lag) < 60, JSON.stringify(r)); assert.strictEqual(await page.locator('#mute').innerText(), ''); await T.tapEl('#stopHere'); assert.strictEqual(await page.locator('#mute').innerText(), '');
-});
-run('with a picture that runs ahead, playing still starts at the line', {}, async c => {
-  const { page, T } = c; await start(c); await page.evaluate(() => { const w = window.__app.work, d = w.playDrawer, draw = d.draw; window.__drawn = []; d.draw = function (a, now, s) { window.__drawn.push(now); return draw.call(this, a, now, s); }; w.setOffset(-300); });
-  await T.goTo(5000); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(900); const all = await page.evaluate(() => window.__drawn); assert(all[0] < 5003 && Math.max(...all.slice(1).map((t, i) => t - all[i])) < 150, `starts ${all.slice(0, 5)}`);
-  const { lead, first } = await page.evaluate(() => { const k = window.__app.work.player.clock; return { lead: k.viewTime(k.audioTimeOf(5600)) - 5600, first: 0 }; }); assert(Math.abs(lead - 300) < 40 || lead > 300, `${lead}`); void first; await T.tapEl('#stopBack');
+  assert.strictEqual(r.n, 1); assert(r.off < 1e-6 && Math.abs(r.lag) < 60, JSON.stringify(r)); assert.strictEqual(await page.locator('#status').innerText(), ''); await T.tapEl('#stopHere');
 });
 run('view-only charts scroll and play but refuse to write', {}, async c => {
   const { page, T } = c; await start(c, 3);
