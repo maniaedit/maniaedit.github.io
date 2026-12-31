@@ -68,6 +68,28 @@ export async function sampleOsz(file = 'made-up set.osz', change = {}) {
   writeFileSync(to, bytes);
   return { path: to, bytes };
 }
+/** Long and Japanese names, one name twice, sliders, UTF-16, a view-only chart, song info that is not the same everywhere. */
+export async function longOsz(file = 'made-up long.osz') {
+  const { zip, fixtures: f } = await core();
+  const one = (o, change = t => t) => f.utf8(change(f.sampleOsu({ timing: TIMING, objects: OBJECTS, audio: 'song.mp3', ...o }))
+    .replace('TitleUnicode:지어낸 곡', 'TitleUnicode:どこにもない長い曲の名前 ~作り物のための第二楽章~ (Extended Mix)').replace('Tags:one two', 'Tags:made up words that nobody ever searches for 作り物 지어낸 곡'));
+  const wide = one({ difficulty: 'UTF-16' });
+  const files = [
+    { name: '1.osu', data: one({ difficulty: "somebody else's Another Very Long Difficulty Name [Extra Stage] ~ Finale" }) },
+    { name: '2.osu', data: one({ difficulty: '七鍵の果てしなく長い難易度の名前・終わりのない譜面' }, t => t.replace('PreviewTime: 1234', 'PreviewTime: -1')) },
+    { name: '3.osu', data: one({ difficulty: 'Hard', objects: OBJECTS.slice(0, 20) }) },
+    { name: '4.osu', data: one({ difficulty: 'hard', objects: OBJECTS.slice(0, 30) }) },
+    { name: '5.osu', data: one({ difficulty: 'Lazer', version: 128, objects: ['36,192,1000.5,1,0,0:0:0:0:', '109,192,1400,1,0,0:0:0:0:'] }) },
+    { name: '6.osu', data: one({ difficulty: 'Sliders', objects: [...OBJECTS, '100,192,17000,2,0,L|200:192,1,100'] }) },
+    { name: '7.osu', data: one({ difficulty: 'Other mode', mode: 0, objects: ['100,100,1000,1,0'] }) },
+    { name: '8.osu', data: Uint8Array.from([255, 254, ...Buffer.from(new TextDecoder().decode(wide), 'utf16le')]) },
+    { name: 'song.mp3', data: u8(packed(clickWav([1000, 1400], 20), 'mp3')) },
+  ];
+  const bytes = zip.writeZip(null, new Map(), files);
+  const to = path.join(TMP, file);
+  writeFileSync(to, bytes);
+  return { path: to, bytes };
+}
 /** 6,000 notes, five minutes of sound, and a 40 MB film nobody plays. */
 export async function bigOsz() {
   const to = path.join(TMP, 'big.osz');

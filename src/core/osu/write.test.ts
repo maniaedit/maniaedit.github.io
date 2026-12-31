@@ -3,6 +3,7 @@ import { random, SAMPLE_OBJECTS, sampleOsu, type SampleOptions, text, utf8 } fro
 import type { Note } from '../types';
 import { ChartEditor, type NoteEdit } from '../testing/editor';
 import { parseOsu } from './parse';
+import { columnOfX, xOfColumn } from './values';
 import { OsuWriteError, setFields, writeOsu } from './write';
 
 const open = (options?: SampleOptions) => new ChartEditor(parseOsu(utf8(sampleOsu(options))));
@@ -181,11 +182,12 @@ describe('undo', () => {
 
 describe('refusing', () => {
   it('does not edit or write a view-only difficulty', () => {
-    for (const options of [{ mode: 0 }, { keys: 4 }, { version: 4 }, { objects: ['36,192,0.5,1,0'] }]) {
+    for (const options of [{ mode: 0 }, { keys: 3 }, { version: 4 }, { objects: ['36,192,0.5,1,0'] }]) {
       const editor = open(options);
       expect(editor.canEdit).toBe(false);
       expect(() => editor.apply({ add: [{ col: 0, time: 0 }] })).toThrow(OsuWriteError);
       expect(() => writeOsu(editor.doc, [{ id: 1, col: 0, time: 0, end: null, line: null }])).toThrow(OsuWriteError);
+      expect(() => writeOsu(editor.doc, editor.doc.chart.notes, { keys: 5 })).toThrow(OsuWriteError);
       expect(editor.bytes()).toBe(editor.doc.original);
     }
   });
@@ -217,6 +219,93 @@ describe('metadata', () => {
     expect(text(setFields(utf8('osu file format v14\n[Metadata]\nTitle:'), [{ section: 'Metadata', key: 'Version', value: 'x' }]))).toBe(
       'osu file format v14\n[Metadata]\nTitle:\nVersion:x',
     );
+  });
+});
+
+describe('fields', () => {
+  type Fields = Parameters<typeof setFields>[1];
+  const HP: Fields = [{ section: 'Difficulty', key: 'HPDrainRate', value: '7.5' }];
+  const change = (from: string, to: string, fields: Fields, options: SampleOptions = {}): [string, string] => {
+    const before = sampleOsu(options).replace(from, to);
+    return [before, text(setFields(utf8(before), fields))];
+  };
+  it.each<SampleOptions>([{ mode: 0 }, { keys: 18 }, { version: 4 }, { version: 128, objects: ['36,192,0.5,1,0'] }, { eol: '\n' }, { eol: '\r' }, { bom: true }])('also of view-only charts: %j', (options) => {
+    const [before, after] = change('', '', [...HP, { section: 'Metadata', key: 'TitleUnicode', value: '日本:語 // x' }], options);
+    expect(after).toBe(before.replace('HPDrainRate:8', 'HPDrainRate:7.5').replace('지어낸 곡', '日本:語 // x'));
+  });
+  it('the value alone changes: spaces, comments and doubled lines stay', () => {
+    const lines = 'HPDrainRate:3\r\n HPDrainRate :  8.0  // mine';
+    const [before, after] = change('HPDrainRate:8', lines, HP);
+    expect(after).toBe(before.replace('8.0  // mine', '7.5  // mine'));
+    // a value that reads the same is not written
+    const same = utf8(before);
+    expect(setFields(same, [{ section: 'Difficulty', key: 'HPDrainRate', value: ' 8.0 ' }])).toBe(same);
+    expect(change('', '', [{ section: 'Metadata', key: 'Source', value: '' }])[1]).toBe(sampleOsu());
+  });
+  it('empty values, missing lines and missing sections', () => {
+    expect(change('', '', [{ section: 'Metadata', key: 'Tags', value: '' }])[1]).toContain('\r\nTags:\r\nBeatmapID');
+    const [before, after] = change('HPDrainRate:8\r\n', '', HP);
+    expect(after).toBe(before.replace('SliderTickRate:1', 'SliderTickRate:1\r\nHPDrainRate:7.5'));
+    expect(change('Source:\r\n', '', [{ section: 'Metadata', key: 'Source', value: '' }])[1]).not.toContain('Source');
+    const bare = 'osu file format v14\n[General]\nMode: 3\n\n[HitObjects]\n256,192,100,1,0\n';
+    const both: Fields = [...HP, { section: 'Difficulty', key: 'OverallDifficulty', value: '1' }];
+    expect(text(setFields(utf8(bare), both))).toBe(`${bare}[Difficulty]\nHPDrainRate:7.5\nOverallDifficulty:1\n`);
+    const mixed = setFields(utf8(bare), [{ section: 'Metadata', key: 'Title', value: 'a' }, ...both, { section: 'General', key: 'PreviewTime', value: '5' }, { section: 'Metadata', key: 'Tags', value: 'b' }]);
+    expect(parseOsu(mixed).info).toMatchObject({ title: 'a', tags: 'b', previewTime: 5, hp: 7.5, od: 1 });
+    const short = setFields(utf8('osu file format v14\n[Metadata]\nArtist:x'), [...both, { section: 'Metadata', key: 'Title', value: 'a' }]);
+    expect(text(short)).toBe('osu file format v14\n[Metadata]\nArtist:x\nTitle:a\n[Difficulty]\nHPDrainRate:7.5\nOverallDifficulty:1');
+    // in the lines of a new note too
+    const chart = parseOsu(utf8(bare)).chart;
+    const again = parseOsu(writeOsu(parseOsu(utf8(bare)), [...chart.notes, { id: 9, col: 0, time: 900, end: null, line: null }], { keys: 6, fields: both }));
+    expect([again.chart.keys, again.chart.notes.length, again.info.od]).toEqual([6, 2, 1]);
+  });
+  it('refuses files that lazer refuses, and values of two lines', () => {
+    expect(() => setFields(utf8('osu file format v14\n[HitObjects]\nx'), HP)).not.toThrow();
+    const refused = utf8(sampleOsu({ keys: 'NaN', objects: ['1,1,99999999999,1,0'] }));
+    if (parseOsu(refused).readOnly.includes('refused')) expect(() => setFields(refused, HP)).toThrow(OsuWriteError);
+    for (const value of ['a\rb', 'a\nb']) expect(() => setFields(utf8(sampleOsu()), [{ section: 'Metadata', key: 'Tags', value }])).toThrow(OsuWriteError);
+  });
+});
+
+describe('another key count', () => {
+  const lines = (bytes: Uint8Array): string[] => text(bytes).split('\r\n');
+  it('every note keeps its lane, its times and its sounds', () => {
+    for (const from of [4, 5, 6, 7, 8, 9, 10]) {
+      const objects = Array.from({ length: from }, (_, col) => [
+        `${xOfColumn(col, from)},100,${col * 10},5,8,2:3:1:70:clap.wav`,
+        `${xOfColumn(col, from) + 3},192,${col * 10 + 500},132,4,900:2:2:3:40:end.wav`,
+      ]).flat();
+      const doc = parseOsu(utf8(sampleOsu({ keys: from, objects })));
+      for (const to of [4, 5, 6, 7, 8, 9, 10]) {
+        const stay = doc.chart.notes.filter((n) => n.col < to);
+        const bytes = writeOsu(doc, stay, { keys: to });
+        if (to === from) {
+          expect(bytes).toBe(doc.original);
+          continue;
+        }
+        const again = parseOsu(bytes);
+        expect(again.chart.keys).toBe(to);
+        expect(values(again.chart.notes)).toEqual(values(stay));
+        const rest = (l: string): string => l.split(',').slice(1).join();
+        const wanted = lines(doc.original).filter((l) => !objects.includes(l) || columnOfX(Number(l.split(',')[0]), from) < to);
+        expect(lines(bytes).map(rest)).toEqual(wanted.map(rest));
+        expect(lines(bytes).filter((l, i) => l !== wanted[i] && !objects.includes(wanted[i]!))).toEqual([`CircleSize:${to}`]);
+        // and back: the lanes' own x
+        const back = parseOsu(writeOsu(again, again.chart.notes, { keys: from }));
+        expect(values(back.chart.notes)).toEqual(values(stay));
+      }
+    }
+  });
+  it('a note without a lane is not written', () => {
+    const doc = parseOsu(utf8(sampleOsu()));
+    expect(() => writeOsu(doc, doc.chart.notes, { keys: 4 })).toThrow(OsuWriteError);
+  });
+  it('comes with fields and edits in one pass', () => {
+    const doc = parseOsu(utf8(sampleOsu({ keys: '6.6' })));
+    const notes = [...doc.chart.notes, { id: 99, col: 7, time: 100, end: null, line: null }];
+    const again = parseOsu(writeOsu(doc, notes, { keys: 8, fields: [{ section: 'Metadata', key: 'Version', value: '8K' }] }));
+    expect([again.chart.keys, again.info.difficulty, again.chart.notes.length]).toEqual([8, '8K', notes.length]);
+    expect(text(again.original)).toContain('\r\n480,192,100,1,0,0:0:0:0:\r\n');
   });
 });
 

@@ -1,4 +1,5 @@
 /** Small helpers for the page's elements. */
+import { PLAY } from '../data/config';
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 export function el(tag: string, cls = '', text = ''): HTMLElement {
@@ -55,4 +56,27 @@ export function press(b: HTMLElement, act: (at: number, x: number, again: boolea
   b.addEventListener('click', e => {
     if (e.detail === 0) act(eventTime(e), NaN, false); // Enter or Space
   });
+}
+
+/** Where the last finger landed; and where, until when, a second tap counts for nothing. */
+const last = { x: 0, y: 0 };
+const guard = { x: 0, y: 0, until: 0, dead: -1 };
+/** Something else has come up under the finger: the second tap of a double tap was meant for what was there before. */
+export function guardDoubleTap(): void {
+  Object.assign(guard, last, { until: performance.now() + PLAY.guardMs });
+}
+export function watchDoubleTaps(): void {
+  document.addEventListener('pointerdown', e => {
+    Object.assign(last, { x: e.clientX, y: e.clientY });
+    guard.dead = -1;
+    if (eventTime(e) >= guard.until || Math.hypot(e.clientX - guard.x, e.clientY - guard.y) >= PLAY.guardPx) return;
+    guard.dead = e.pointerId;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+  document.addEventListener('click', e => {
+    if (e.detail === 0 || (e as PointerEvent).pointerId !== guard.dead) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 }

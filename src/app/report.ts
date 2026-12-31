@@ -31,6 +31,9 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
       );
     });
     if (song.set.difficulties.length > 12) out.push(` +${song.set.difficulties.length - 12}`);
+    const all = song.summary();
+    const own = all.reduce((n, c) => n + c.changes.length, 0);
+    out.push(`settings ${own} · song ${song.info.changes().length} · new ${all.filter(c => c.made).length}`);
   } else out.push(`file - ${log.openError}`);
   const d = log.decode;
   out.push(d ? `decode ${d.ok ? 'ok' : 'FAILED'} ${d.type} ${(d.bytes / 1048576).toFixed(1)} MB · ${d.ms} ms · ${d.seconds} s · ${d.rate} Hz` : 'decode -');

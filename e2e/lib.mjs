@@ -76,6 +76,16 @@ export async function openFile(page, file) {
 }
 export async function openChart(page, nth = 0) { await page.locator('#charts .item').nth(nth).tap(); await page.waitForSelector('#work.on'); await page.waitForFunction(() => window.__app.work.state().sound !== 'loading', null, { timeout: 60000 }); }
 
+/** Opens the settings of the nth difficulty; replaces a text as a person does: tap, select all, type. */
+export async function openSetup(page, nth = 0) { await page.locator('#charts .item').nth(nth).locator('.gear').tap(); await page.waitForSelector('#setup.on'); await sleep(420); }
+export async function back(page, screen) { await page.locator(`#${screen}Back`).tap(); await page.waitForSelector('#list.on'); await sleep(420); }
+export async function type(page, label, text) { const input = page.locator('.screen.on').getByLabel(label, { exact: true }); await input.tap(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Delete'); await page.keyboard.type(text); return input; }
+/** A keyboard of so many px: Chrome on Android makes the visual viewport lower, and leaves the page as it is. */
+export async function keyboard(page, px) {
+  await page.evaluate(px => { const v = window.visualViewport; Object.defineProperty(v, 'height', { configurable: true, get: () => innerHeight - px }); v.dispatchEvent(new Event('resize')); }, px); await sleep(60);
+  assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('app'), document.body, document.documentElement].map(e => e.scrollTop)), [0, 0, 0], 'only the fields scroll');
+}
+
 let failed = 0;
 export async function test(name, fn) {
   if (process.argv[2] && !name.includes(process.argv[2])) return;

@@ -44,14 +44,14 @@ run('open, edit by touch, export, open the exported file again: only the edited 
   assert.deepStrictEqual(b.filter(l => !a.includes(l)).length, 3); assert.deepStrictEqual(a.filter(l => !b.includes(l)), ['109,192,1200,1,0,0:0:0:0:', '182,192,2007,1,0,0:0:0:0:']);
   assert.deepStrictEqual(osu.parseOsu(zip.readEntry(out.zip.entries[0])).chart.notes.map(n => `${n.col}:${n.time}${n.end === null ? '' : '-' + n.end}`).sort(), now.sort());
   // and the page itself opens it
-  await page.locator('#sheetClose').tap(); await page.locator('#workBack').tap(); await page.locator('#listBack').tap();
+  await page.locator('#sheetClose').tap(); await page.locator('#workBack').tap(); await sleep(420); await page.locator('#listBack').tap();
   await page.setInputFiles('#file', { name: 'again.osz', mimeType: '', buffer: Buffer.from(file.bytes) }); await page.waitForSelector('#list.on'); await openChart(page);
   assert.deepStrictEqual((await T.notes()).sort(), now.sort());
 });
 
 run('export without an edit gives the same bytes', { host: 'saves' }, async c => {
   await start(c); await exportNow(c.page);
-  assert.strictEqual((await c.page.locator('#sheetList').innerText()).trim(), '바뀐 난이도 없음');
+  assert.strictEqual((await c.page.locator('#sheetList').innerText()).trim(), '바뀐 것 없음');
   const [f] = await saved(c.page); assert(Buffer.from(f.bytes).equals(Buffer.from(set.bytes)));
 });
 for (const [host, want, count] of [['declines', '취소됨'], ['fails', '저장 안 됨'], ['isnull', '이 화면에서는 저장할 수 없음']])
@@ -101,8 +101,8 @@ run('a note with a hitsound, deleted and tapped back in, is exported with it; as
 });
 run('edits of other files are never thrown away: a fifth and sixth file only push out what has none', {}, async c => {
   const { page, T } = c, small = async name => { await page.setInputFiles('#file', { name, mimeType: '', buffer: Buffer.from(set.bytes) }); await page.waitForSelector('#list.on'); }, home = async () => { await page.locator('#listBack').tap(); await sleep(250); };
-  for (let i = 1; i <= 5; i++) { await small(`e${i}.osz`); await openChart(page); await T.tapAt(3, 1200); await page.locator('#workBack').tap(); await home(); }
-  for (const n of ['look1.osz', 'look2.osz']) { await small(n); await sleep(200); await home(); }
+  for (let i = 1; i <= 5; i++) { await small(`e${i}.osz`); await openChart(page); await T.tapAt(3, 1200); await page.locator('#workBack').tap(); await sleep(420); await home(); }
+  for (const n of ['look1.osz', 'look2.osz']) { await small(n); await sleep(420); await home(); }
   assert.deepStrictEqual((await page.locator('#kept .item b').allInnerTexts()).sort(), ['e1.osz', 'e2.osz', 'e3.osz', 'e4.osz', 'e5.osz', 'look2.osz']);
   await page.locator('#kept .item', { hasText: 'e1.osz' }).tap(); await page.waitForSelector('#work.on'); assert.strictEqual((await T.notes()).length, OBJECTS.length + 1);
 });
@@ -244,14 +244,20 @@ run('with a picture that runs ahead, playing still starts at the line', {}, asyn
   const { lead, first } = await page.evaluate(() => { const k = window.__app.work.player.clock; return { lead: k.viewTime(k.audioTimeOf(5600)) - 5600, first: 0 }; }); assert(Math.abs(lead - 300) < 40 || lead > 300, `${lead}`); void first; await T.tapEl('#stopBack');
 });
 run('view-only charts scroll and play but refuse to write', {}, async c => {
-  const { page, T } = c;
-  for (const nth of [2, 3]) {
-    if (nth === 2) await start(c, nth); else await openChart(page, nth);
-    const before = await T.notes(); await T.tapAt(2, 1200); await T.tapAt(0, 1000); const g = await T.geo(); await T.down(1, g.x(1), g.y(1300)); await sleep(260); await T.glide(1, g.x(1), g.y(1300), g.x(1), g.y(1600)); await T.up(1);
-    assert.deepStrictEqual(await T.notes(), before); assert.strictEqual(await page.locator('#lock').innerText(), '보기 전용');
-    const l0 = (await T.settle()).line; await T.drag(200, 200, 200, 330); assert((await T.settle()).line > l0); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(300); await T.tapEl('#stopHere'); await page.locator('#workBack').tap();
-  }
+  const { page, T } = c; await start(c, 3);
+  const before = await T.notes(); await T.tapAt(2, 1200); await T.tapAt(0, 1000); const g = await T.geo(); await T.down(1, g.x(1), g.y(1300)); await sleep(260); await T.glide(1, g.x(1), g.y(1300), g.x(1), g.y(1600)); await T.up(1);
+  assert.deepStrictEqual(await T.notes(), before); assert.strictEqual(await page.locator('#lock').innerText(), '보기 전용');
+  const l0 = (await T.settle()).line; await T.drag(200, 200, 200, 330); assert((await T.settle()).line > l0); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(900); await T.tapEl('#stopHere'); await page.locator('#workBack').tap();
   await page.locator('#charts .item').nth(4).tap(); assert.strictEqual(await page.locator('.screen.on').getAttribute('id'), 'list');
+});
+run('a 4K chart is written in its four lanes, and the lanes follow another key count', {}, async c => {
+  const { page, T } = c; await start(c, 2);
+  const before = await T.notes(); const lanes = async () => { const { G } = await T.geo(); return Math.round(G.W / G.laneW); }; assert.strictEqual(await lanes(), 4); await T.goTo(6000);
+  for (const lane of [0, 1, 2, 3]) await T.tapAt(lane, 6300);
+  const added = (await T.notes()).filter(n => !before.includes(n)); assert.deepStrictEqual(added, ['0:6300', '1:6300', '2:6300', '3:6300']);
+  await page.evaluate(() => { const { song, work } = window.__app; song.setKeys(2, 6); work.invalidate(); }); await sleep(60);
+  assert.strictEqual(await lanes(), 6); await T.tapAt(5, 6500); assert((await T.notes()).includes('5:6500')); await T.tapEl('#play'); await page.waitForSelector('#work.play'); await sleep(900); await T.tapEl('#stopHere'); await page.waitForSelector('#undo');
+  for (let i = 0; i < 6; i++) await T.tapEl('#undo'); assert.deepStrictEqual(await T.notes(), before); assert.strictEqual(await lanes(), 4);
 });
 run('broken and foreign files: one sentence, and the page goes on', {}, async c => {
   const { page } = c, put = (name, b) => page.setInputFiles('#file', { name, mimeType: '', buffer: Buffer.from(b) }).then(() => sleep(250)).then(() => page.locator('#homeNote').innerText());
@@ -272,6 +278,15 @@ run('edits are kept: closing the page right after an edit, then "이어서" goes
   assert.match(await d.page.locator('#kept .item small').innerText(), /^\+2 −0/); await d.page.locator('#kept .item').tap(); await d.page.waitForSelector('#work.on'); await sleep(200);
   assert.deepStrictEqual(await d.T.notes(), notes); assert.strictEqual((await d.T.settle()).line, 6000); assert.deepStrictEqual(d.errors, []);
   assert.strictEqual(await d.page.locator('#badges [data-unkept]').innerText(), '');
+});
+run('settings, key counts and new difficulties are kept like notes, also when the page is closed at once', {}, async c => {
+  const { page, context } = c; await start(c); await page.locator('#workBack').tap();
+  const export_ = p => p.evaluate(() => Array.from(window.__app.song.export()));
+  await page.evaluate(() => { const { song, keeper } = window.__app; song.settings(0).set('od', 9.3); song.settings(0).set('name', '새 이름'); song.info.set('titleUnicode', '日本 곡'); song.info.set('preview', song.place.time); song.setKeys(1, 5); song.blank(4, 4, '4K'); song.chart(song.copy(2, 'Two')).chart.edit(g => g.add({ col: 1, time: 9000, end: null })); keeper.edited(); });
+  const before = await export_(page);
+  await page.close({ runBeforeUnload: false }); const d = await open(browser, { context }); await d.page.waitForSelector('#kept .item'); await d.page.locator('#kept .item').tap(); await d.page.waitForSelector('#list.on');
+  assert.deepStrictEqual(await export_(d.page), before); const charts = zip.openOsz(Uint8Array.from(before)).difficulties.map(x => `${x.doc.info.difficulty} ${x.doc.chart.keys}`);
+  assert.deepStrictEqual(charts, ['새 이름 7', 'Easy 5', '4K Normal 4', 'Fraction 7', 'Other mode 7', '4K 4', 'Two 4']); assert.deepStrictEqual(d.errors, []);
 });
 run('the practice song is kept from its first edit on', {}, async c => {
   const { page, T, context } = c; await page.locator('#demo').tap(); await page.waitForSelector('#work.on'); await page.waitForFunction(() => window.__app.work.state().sound !== 'loading');

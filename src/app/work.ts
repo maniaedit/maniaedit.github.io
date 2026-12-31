@@ -204,12 +204,13 @@ export class Work {
   }
   private travel(forward: boolean): void {
     if (!this.cur || this.player) return;
-    const { open } = this.cur;
+    const { open, gestures } = this.cur;
     const change = forward ? open.chart.redo() : open.chart.undo();
     if (!change) return;
     this.totals[forward ? 'redos' : 'undos']++;
-    const note = change.added[0] ?? change.removed[0];
-    if (note) open.view.reveal(note.time);
+    // the lanes under the other thumb are other ones now; and notes all over the song say nothing about a place
+    if (change.keys) gestures.cancelAll();
+    else open.view.revealOne([...change.added, ...change.removed].map(n => n.time));
     audio.tone(change.added.length ? 'add' : 'del');
     this.afterEdit();
   }
@@ -297,7 +298,7 @@ export class Work {
       },
       now: () => (this.player ? this.now() : open.view.view),
     };
-    $('where').firstElementChild!.textContent = open.diff.doc!.info.difficulty || '—';
+    $('where').firstElementChild!.textContent = song.nameOf(index) || '—';
     $('lock').textContent = open.editable ? '' : TEXT.viewOnly;
     this.showUndo();
     this.showSnap();

@@ -3,3 +3,5 @@ dist/
 *.log
 review/
 verify/
+e2e/shots/
+e2e/.tmp/

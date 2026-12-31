@@ -63,7 +63,7 @@ describe('Song', () => {
     expect(chart.goneNote(6, 1000)).toBeNull(); // in use
     expect(chart.goneNote(6, 1100)).toBeNull();
     // and the next visit still knows
-    const again = new Song('x.osz', song.bytes, 'k', song.drafts());
+    const again = new Song('x.osz', song.bytes, 'k', song.keep());
     expect(again.export()).toEqual(song.export());
     const later = again.chart(0).chart;
     later.edit(g => g.remove(later.notes.sorted.find(o => o.col === 6)!.id));
@@ -88,16 +88,16 @@ describe('Song', () => {
     it.each(Object.entries(edits))('%s', (_, change) => {
       const song = new Song('x.osz', file(), 'k');
       change(song.chart(0).chart);
-      const again = new Song('x.osz', song.bytes, 'k', song.drafts());
+      const again = new Song('x.osz', song.bytes, 'k', song.keep());
       expect(again.export()).toEqual(song.export());
       expect(again.summary()).toEqual(song.summary());
     });
     it('records without lines, or with wrong ones, still open', () => {
       const song = new Song('x.osz', file(), 'k');
       song.chart(0).chart.edit(g => g.add({ col: 4, time: 3000, end: null }));
-      const { bytes, lines } = song.drafts().get(0)!;
+      const { bytes, lines } = song.keep().charts[0]!;
       for (const other of [undefined, [], lines!.map(() => 1), lines!.map(l => l && l + 1000)]) {
-        const again = new Song('x.osz', song.bytes, 'k', new Map([[0, { bytes, lines: other }]]));
+        const again = new Song('x.osz', song.bytes, 'k', { charts: [{ index: 0, bytes, lines: other }] });
         expect(again.export()).toEqual(song.export());
       }
     });
@@ -118,7 +118,7 @@ describe('Song', () => {
       g.add({ col: 6, time: 5000, end: 5600 });
       g.add({ col: 0, time: 5000, end: null });
     });
-    expect(song.summary()).toEqual([{ index: 1, name: 'B', added: 2, removed: 1 }]);
+    expect(song.summary()).toEqual([{ index: 1, name: 'B', made: false, added: 2, removed: 1, notes: song.set.difficulties[1]!.doc!.chart.notes.length + 1, changes: [] }]);
     const out = openOsz(song.export());
     for (const i of [0, 2]) expect(readEntry(out.zip.entries[i]!)).toEqual(readEntry(song.set.zip.entries[i]!));
     expect(out.difficulties[1]!.doc!.chart.notes.filter(n => n.time === 5000).map(n => [n.col, n.end])).toEqual([[0, null], [6, 5600]]);
@@ -127,9 +127,9 @@ describe('Song', () => {
   it('goes on from what was kept, and still compares with the opened file', () => {
     const first = new Song('x.osz', osz(), 'k');
     first.chart(0).chart.edit(g => g.add({ col: 0, time: 5000, end: null }));
-    const kept = first.drafts();
+    const kept = first.keep();
     const again = new Song('x.osz', first.bytes, 'k', kept);
-    expect(again.summary()).toEqual([{ index: 0, name: 'A', added: 1, removed: 0 }]);
+    expect(again.summary()).toMatchObject([{ index: 0, name: 'A', added: 1, removed: 0 }]);
     expect(again.export()).toEqual(first.export()); // without opening the chart
     const { chart } = again.chart(0);
     chart.edit(g => g.add({ col: 1, time: 5000, end: null }));

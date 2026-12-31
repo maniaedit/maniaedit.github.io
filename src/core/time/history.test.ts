@@ -7,7 +7,7 @@ import { retimeNote } from './retime';
 
 const note = (id: number, col: number, time: number, end: number | null = null): Note => ({ id, col, time, end, line: 100 + id });
 const red = (time: number, beatLength: number): TimingPoint => ({ time, beatLength, meter: 4, uninherited: true, line: 0 });
-const start = () => new ChartDoc({ points: [red(0, 400)], notes: [note(0, 0, 0), note(1, 3, 400, 800), note(2, 6, 400)] });
+const start = () => new ChartDoc({ keys: 7, points: [red(0, 400)], notes: [note(0, 0, 0), note(1, 3, 400, 800), note(2, 6, 400)] });
 const state = (d: ChartDoc) => JSON.stringify([d.notes.sorted, d.points]);
 
 describe('history', () => {
@@ -43,6 +43,77 @@ describe('history', () => {
     expect(d.edit(e => { e.replace(1, { end: 900 }); e.replace(1, { end: 800 }); })).toBeNull();
     expect(d.edit(e => e.remove(999))).toBeNull();
     expect([d.canUndo, d.canRedo]).toEqual([false, true]); // redo is still there
+  });
+
+  it('another key count is one step: lanes stay, and what has none is gone until UNDO', () => {
+    const d = start();
+    const s0 = state(d);
+    expect([4, 6, 7, 10].map(k => d.notesBeyond(k))).toEqual([1, 1, 0, 0]);
+    expect(d.setKeys(7)).toBeNull();
+    expect(d.setKeys(4)).toMatchObject({ keys: true, added: [], removed: [{ id: 2 }] });
+    expect([d.keys, d.notes.sorted.map(n => n.col)]).toEqual([4, [0, 3]]);
+    d.edit(g => g.add({ col: 1, time: 50, end: null }));
+    d.undo();
+    expect(d.undo()).toMatchObject({ keys: true, added: [{ id: 2 }], removed: [] });
+    expect([d.keys, state(d), d.canUndo]).toEqual([7, s0, false]);
+    d.redo();
+    expect([d.keys, d.notes.size]).toEqual([4, 2]);
+  });
+  it('trying key counts and going back gives the notes back', () => {
+    const d = start();
+    const s0 = state(d);
+    for (const k of [4, 5, 10]) d.setKeys(k);
+    const before = d.revision;
+    expect(d.setKeys(7)!.keys).toBe(true);
+    expect([d.keys, state(d), d.canUndo]).toEqual([7, s0, false]);
+    expect(d.revision).toBeGreaterThan(before);
+  });
+  it('over an edit of notes too: what went with its lane returns with it, in one step', () => {
+    const d = start();
+    d.setKeys(4);
+    d.edit(g => g.remove(0));
+    expect(d.beyond).toMatchObject([{ id: 2, line: 102 }]);
+    const s1 = state(d);
+    expect(d.setKeys(6)).toMatchObject({ added: [], removed: [] });
+    expect(d.setKeys(7)).toMatchObject({ keys: true, added: [{ id: 2, col: 6, line: 102 }], removed: [] });
+    expect([d.keys, d.notes.sorted.map(n => n.id), d.beyond]).toEqual([7, [1, 2], []]);
+    d.undo();
+    d.undo();
+    expect([state(d), d.beyond.length]).toEqual([s1, 1]);
+    d.undo();
+    d.undo();
+    expect([d.keys, d.notes.size, d.beyond.length]).toEqual([7, 3, 0]);
+    // a note written in a new lane as well, and one taken from lane to lane keeps its line only while it is the only one
+    d.setKeys(10);
+    d.edit(g => g.add({ col: 9, time: 5, end: null }));
+    d.setKeys(8);
+    d.edit(g => g.add({ col: 0, time: 700, end: null }));
+    d.setKeys(10);
+    expect(d.notes.sorted.map(n => n.col)).toEqual([0, 9, 3, 6, 0]);
+  });
+  it('those from last time are still waiting', () => {
+    const d = new ChartDoc({ keys: 4, points: [], notes: [note(0, 0, 0)] }, undefined, undefined, [{ col: 6, time: 400, end: null, line: 12 }, { col: 2, time: 1, end: null, line: null }]);
+    d.setKeys(5);
+    expect(d.notes.size).toBe(1);
+    d.setKeys(8);
+    expect(d.notes.sorted).toMatchObject([{ id: 0 }, { col: 6, time: 400, line: 12 }]);
+    expect(new Set(d.notes.sorted.map(n => n.id)).size).toBe(2);
+  });
+  it('no note without a lane, by whatever way', () => {
+    const d = start();
+    const s0 = state(d);
+    expect(() => d.edit(g => g.add({ col: 7, time: 0, end: null }))).toThrow(RangeError);
+    expect(d.edit(g => expect([g.replace(0, { col: 7 }), g.replace(0, { col: -1 })]).toEqual([false, false]))).toBeNull();
+    expect([state(d), d.canUndo]).toEqual([s0, false]);
+  });
+  it('no other key count while a finger is down, and none is kept when a gesture is taken back', () => {
+    const d = start();
+    const g = d.begin();
+    expect(d.setKeys(5)).toBeNull();
+    g.setKeys(9);
+    expect(d.keys).toBe(9);
+    g.cancel();
+    expect([d.keys, d.canUndo]).toEqual([7, false]);
   });
 
   it('a new step drops redo', () => {
@@ -125,7 +196,7 @@ describe('history', () => {
   });
 
   it('keeps a limited number of steps, and counts revisions', () => {
-    const d = new ChartDoc({ points: [], notes: [] }, 3);
+    const d = new ChartDoc({ keys: 7, points: [], notes: [] }, 3);
     const r = d.revision;
     for (let i = 0; i < 5; i++) d.edit(g => g.add({ col: 0, time: i, end: null }));
     expect(d.revision).toBeGreaterThan(r);

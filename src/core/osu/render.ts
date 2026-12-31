@@ -1,9 +1,25 @@
 /** Puts a list of notes back into the lines of its file, touching only the lines that changed. */
 import { OSU } from '../numbers';
 import type { Note } from '../types';
-import { concatBytes, encodeText, type Eol, eolOf, mainEol } from './lines';
+import { concatBytes, decodeText, encodeText, type Eol, eolOf, type LineRange, mainEol } from './lines';
 import type { OsuDoc } from './parse';
-import { xOfColumn } from './values';
+import { trim, xOfColumn } from './values';
+
+export type FieldSection = 'General' | 'Editor' | 'Metadata' | 'Difficulty';
+
+export interface FieldChange {
+  section: FieldSection;
+  key: string;
+  value: string;
+}
+
+export const fieldKey = ({ section, key }: Omit<FieldChange, 'value'>): string => `${section}.${key}`;
+
+/** The fields that differ from the file, the key count among them. A missing line says the same as an empty one. */
+export function changedFields(doc: OsuDoc, keys: number, fields: readonly FieldChange[]): FieldChange[] {
+  const all: FieldChange[] = keys === doc.chart.keys ? [...fields] : [...fields, { section: 'Difficulty', key: 'CircleSize', value: String(keys) }];
+  return all.filter((f) => (doc.fields.get(fieldKey(f))?.value ?? '') !== trim(f.value));
+}
 
 const EOL_BYTES: Record<Eol, Uint8Array> = { '': new Uint8Array(0), '\n': Uint8Array.of(10), '\r': Uint8Array.of(13), '\r\n': Uint8Array.of(13, 10) };
 
@@ -22,10 +38,12 @@ function lineOrder(a: Note, b: Note): number {
 /**
  * Lines of unchanged notes are copied. A note that kept its time is rewritten in place. A note that
  * changed its time stays where it is when the order allows it, else its line moves. New notes go
- * after the last line that is not later than them.
+ * after the last line that is not later than them. With another key count every note gets the x of its lane there.
+ * Changed fields are written into their lines, missing ones at the end of their section.
  */
-export function renderNotes(doc: OsuDoc, notes: readonly Note[]): Uint8Array {
+export function renderNotes(doc: OsuDoc, notes: readonly Note[], keys: number = doc.chart.keys, fields: readonly FieldChange[] = []): Uint8Array {
   const { source, lines, chart } = doc;
+  const sameKeys = keys === chart.keys;
   const kept = new Map<number, Note>();
   const loose: Note[] = [];
   const originals = new Map(chart.notes.map((n) => [n.line!, n]));
@@ -55,7 +73,7 @@ export function renderNotes(doc: OsuDoc, notes: readonly Note[]): Uint8Array {
       loose.push(after);
     } else {
       fixed.push(object);
-      if (!sameNote(before, after)) replaced.set(object.line, patchLine(doc, before, after));
+      if (!sameKeys || !sameNote(before, after)) replaced.set(object.line, patchLine(doc, before, after, keys));
     }
   }
 
@@ -82,7 +100,7 @@ export function renderNotes(doc: OsuDoc, notes: readonly Note[]): Uint8Array {
         gap = low;
         anchor = low === 0 ? top : fixed[low - 1]!.line;
       }
-      const bytes = note.line === null ? encodeText(newLine(note, chart.keys)) : patchLine(doc, originals.get(note.line)!, note);
+      const bytes = note.line === null ? encodeText(newLine(note, keys)) : patchLine(doc, originals.get(note.line)!, note, keys);
       const until = fixed[low]?.line ?? Infinity;
       if (note.line !== null && note.line > anchor && note.line < until) {
         replaced.set(note.line, bytes);
@@ -93,6 +111,27 @@ export function renderNotes(doc: OsuDoc, notes: readonly Note[]): Uint8Array {
         else inserted.set(anchor, [bytes]);
       }
     }
+  }
+
+  // first those of sections that are there, then the others by section, each group under its new header
+  const has = (f: FieldChange): number => Number(doc.sections.some((s) => s.name === f.section));
+  for (const field of changedFields(doc, keys, fields).sort((a, b) => has(b) - has(a) || a.section.localeCompare(b.section))) {
+    const at = doc.fields.get(fieldKey(field));
+    if (at) {
+      replaced.set(at.line, patchField(source.subarray(lines[at.line]!.start, lines[at.line]!.end), field));
+      continue;
+    }
+    const section = doc.sections.findIndex((s) => s.name === field.section);
+    let anchor = lines.length - 1;
+    if (section >= 0) {
+      anchor = (doc.sections[section + 1]?.line ?? lines.length) - 1;
+      while (anchor > doc.sections[section]!.line && isBlank(source, lines[anchor]!)) anchor--;
+    }
+    const list = inserted.get(anchor) ?? [];
+    const header = `[${field.section}]`;
+    if (section < 0 && !list.some((l) => decodeText(l) === header)) list.push(encodeText(header));
+    list.push(encodeText(`${field.key}:${field.section === 'General' || field.section === 'Editor' ? ' ' : ''}${trim(field.value)}`));
+    inserted.set(anchor, list);
   }
 
   const main = mainEol(source, lines);
@@ -154,16 +193,35 @@ function newLine(note: Note, keys: number): string {
     : `${start},${OSU.typeBits.hold},0,${note.end}:0:0:0:0:`;
 }
 
+function isBlank(source: Uint8Array, line: LineRange): boolean {
+  return trim(decodeText(source.subarray(line.start, line.end))) === '';
+}
+
+/** `Key: value // comment` with another value; key, spaces and comment stay. In [Metadata] there are no comments. */
+function patchField(line: Uint8Array, { section, key, value }: FieldChange): Uint8Array {
+  let head = line.indexOf(COLON) + 1;
+  if (head === 0) return encodeText(`${key}:${trim(value)}`);
+  while (line[head] === 32) head++;
+  let tail = line.length;
+  if (section !== 'Metadata') {
+    const comment = line.findIndex((byte, i) => i >= head && byte === SLASH && line[i + 1] === SLASH);
+    if (comment >= 0) tail = comment;
+    while (comment >= 0 && tail > head && line[tail - 1]! <= 32) tail--;
+  }
+  return concatBytes([line.subarray(0, head), encodeText(trim(value)), line.subarray(tail)]);
+}
+
 const COMMA = 44;
 const COLON = 58;
 const SLASH = 47;
 const EMPTY = new Uint8Array(0);
 
 /** Changes only the fields that differ; everything else keeps its bytes, readable or not. */
-function patchLine(doc: OsuDoc, before: Note, after: Note): Uint8Array {
+function patchLine(doc: OsuDoc, before: Note, after: Note, keys: number): Uint8Array {
   const range = doc.lines[before.line!]!;
   const all = doc.source.subarray(range.start, range.end);
-  if (sameNote(before, after)) return all;
+  const sameLane = after.col === before.col && keys === doc.chart.keys;
+  if (sameLane && sameNote(before, after)) return all;
 
   // A trailing comment and spaces are not part of the last field.
   let length = all.length;
@@ -182,7 +240,7 @@ function patchLine(doc: OsuDoc, before: Note, after: Note): Uint8Array {
     start = i + 1;
   }
 
-  if (after.col !== before.col) fields[0] = encodeText(String(xOfColumn(after.col, doc.chart.keys)));
+  if (!sameLane) fields[0] = encodeText(String(xOfColumn(after.col, keys)));
   if (after.time !== before.time) fields[2] = encodeText(String(after.time));
   // An end earlier than its start reads as the start, so it is written again when the start moves.
   if (after.end !== before.end || (after.end !== null && after.time !== before.time)) {

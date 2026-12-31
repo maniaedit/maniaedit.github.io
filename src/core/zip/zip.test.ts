@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { random, type RawZipFile, rawZip, sampleOsu, text, utf8 } from '../testing/fixtures';
 import { ChartEditor } from '../testing/editor';
 import { crc32 } from './crc32';
+import { nameKey } from './names';
 import { exportOsz, findFile, openOsz } from './osz';
 import { readEntry, readZip, ZipError, type ZipErrorCode } from './read';
 import { writeZip } from './write';
@@ -15,6 +16,7 @@ const deflated = (name: string | Uint8Array, data: string | Uint8Array, more: Pa
   const f = file(name, data, more);
   return { ...f, method: 8, packed: deflateSync(f.data) };
 };
+const UTF8 = { flags: 0x800 };
 const codeOf = (run: () => unknown): ZipErrorCode | 'no error' => {
   try {
     run();
@@ -182,9 +184,9 @@ describe('writing', () => {
   });
 
   it('adds files with plain names only', () => {
-    const zip = readZip(writeZip(null, new Map(), [{ name: 'New (7K).osu', data: utf8('x') }, { name: 'a/b.mp3', data: AUDIO }]));
-    expect(zip.entries.map((e) => [e.name, readEntry(e).length])).toEqual([['New (7K).osu', 1], ['a/b.mp3', 5000]]);
-    for (const name of ['곡.osu', '../x', '/x', 'a\\b', '', 'dir/']) expect(codeOf(() => writeZip(null, new Map(), [{ name, data: AUDIO }]))).toBe('bad-path');
+    const zip = readZip(writeZip(null, new Map(), [{ name: 'New (7K).osu', data: utf8('x') }, { name: 'a/b.mp3', data: AUDIO }, { name: '곡 [日本].osu', data: utf8('y') }]));
+    expect(zip.entries.map((e) => [e.name, readEntry(e).length, e.flags])).toEqual([['New (7K).osu', 1, 0], ['a/b.mp3', 5000, 0], ['곡 [日本].osu', 1, 0x800]]);
+    for (const name of ['a\n.osu', '../x', '/x', 'a\\b', '', 'dir/']) expect(codeOf(() => writeZip(null, new Map(), [{ name, data: AUDIO }]))).toBe('bad-path');
     expect(() => writeZip(zip, new Map(), [{ name: 'A/B.mp3', data: AUDIO }])).toThrow(RangeError);
     expect(() => writeZip(zip, new Map([[5, AUDIO]]))).toThrow(RangeError);
   });
@@ -235,10 +237,26 @@ describe('sets', () => {
       expect(out.renamed.size).toBe(0);
       expect(exportOsz(out, new Map())).toBe(out.zip.bytes);
     });
+    it('are only such that this export can have made: another name with the same number of letters is no ruin', () => {
+      const by = (creator: string): string => chart('1').replace('Creator:somebody else', `Creator:${creator}`);
+      const renamed = (name: string, creator: string): number => openOsz(rawZip([file(`Nobody - Made Up  not a comment (${name}) [1].osu`, by(creator))])).renamed.size;
+      expect([renamed('some body', 'söme body'), renamed('S?ME body', 'söme body')]).toEqual([1, 1]);
+      expect([renamed('same body', 'söme body'), renamed('sOme body', 'söme body'), renamed('a', 'ō')]).toEqual([0, 0, 0]);
+    });
     it('are left alone where two files could be meant', () => {
       const set = openOsz(rawZip([file('a.osu', named('1', '노래 파일.mp3')), file('?? ??.mp3', AUDIO), file('?? ?2.mp3', AUDIO), file('?? ???.mp3', AUDIO), file('?? ??.MP3', AUDIO)]));
       expect([set.difficulties[0]!.audio, set.renamed.size]).toEqual([null, 0]);
     });
+  });
+
+  it('compares names as lazer does: other letters of one sign too, but no sign outside of ASCII with one in it', () => {
+    const one = [['µ', 'μ', 'Μ'], ['σ', 'ς', 'Σ'], ['β', 'ϐ', 'Β'], ['ẛ', 'ṡ', 'Ṡ'], ['é', 'É'], ['ａ', 'Ａ'], ['𐐨', '𐐀']];
+    for (const signs of one) expect(new Set(signs.map(nameKey)).size, signs.join()).toBe(1);
+    for (const [a, b] of [['ſ', 's'], ['ı', 'i'], ['İ', 'i'], ['\u212a', 'k'], ['ß', 'ss'], ['ß', 'ẞ'], ['가', '각'], ['é', 'e']] as const) expect(nameKey(a), a + b).not.toBe(nameKey(b));
+    const set = openOsz(rawZip([file('µ.osu', chart('1'), UTF8), file('μ.osu', chart('2'), UTF8), file('ΑΣ.mp3', AUDIO, UTF8)]));
+    expect(set.clashes).toEqual(['μ.osu']);
+    expect(findFile(set, 'ας.MP3')?.index).toBe(2);
+    expect(() => writeZip(set.zip, new Map(), [{ name: 'Μ.osu', data: AUDIO }])).toThrow(RangeError);
   });
 
   it('knows names that lazer refuses, and folders it does not look into', () => {

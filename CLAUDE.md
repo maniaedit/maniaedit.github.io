@@ -13,7 +13,7 @@
 - 코드 지도: `README.md`
 - 용어집: `docs/glossary.md`
 
-명령: `npm install`(처음 한 번), `npm test`(시험), `npm run e2e`(브라우저 시험, 약 1분, Playwright 와 ffmpeg 필요), `npm run dev`(실행), `npm run build`(`dist/index.html` 하나로 묶기)
+명령: `npm install`(처음 한 번), `npm test`(시험), `npm run e2e`(브라우저 시험, 약 2분, Playwright 와 ffmpeg 필요), `npm run dev`(실행), `npm run build`(`dist/index.html` 하나로 묶기)
 
 ## 가장 중요한 것
 
@@ -24,6 +24,7 @@
 - 조작 시험판 세 번을 거쳐 조작을 확정했다(`docs/input.md`).
 - 파일 시험판(열기, SV 재생, 편집, 내보내기)을 만들어 휴대폰으로 해 보는 중이다. 비공개 페이지에 올려 두었고 이 저장소의 `npm run build` 결과(`dist/index.html`)와 같다. 그 페이지는 .osz 저장을 막아 .zip 으로 저장된다. lazer 는 .zip 을 열지 않으므로 이름 끝의 .zip 을 지워야 한다. 평범한 웹 주소에서는 .osz 로 바로 내려받는다.
 - 읽기, 쓰기, 스크롤, 가져오기를 진짜 lazer 부품(2026.1204.0)과 견주어 맞췄다(`tools/lazer/`, `docs/core.md`). 아직 모르는 것: 진짜 휴대폰의 부드러움과 소리 지연, 진짜 맵, Android 의 lazer 로 넘어가는지.
+- 맵 설정(HP, OD, 키 수 4~10, 난이도 이름, 곡 정보, Preview)과 새 난이도(복사, 빈 채보)의 계산과 저장, 내보내기를 만들고 lazer 와 견주었고(`docs/core.md`), 맵 선택 화면에 붙였다(`docs/design.md` 의 "맵 설정 화면"). 휴대폰으로는 아직 해 보지 않았다. 볼 것: 자판이 열렸을 때 칸이 보이는지, 한글·일본어 입력, 붙여넣기.
 - GitHub Pages 는 아직 켜지 않았다. 켜는 것은 쓰는 사람에게 묻고 한다.
 - 다음: 파일 시험판 의견 받기 → 소리 시험판(측정 셋, 이어버드 오프셋) → 겉모습을 견본 그림으로 고르기 → 최소 버전.
 

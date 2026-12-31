@@ -21,7 +21,6 @@ const now = (): number => performance.now();
 export class EditView {
   W = 0;
   H = 0;
-  laneW = 0;
   lineY = 0;
   /** the chosen snap; rows may be coarser, see divIn() */
   div: Divisor = EDIT.snap;
@@ -40,12 +39,11 @@ export class EditView {
   constructor(
     readonly chart: ChartDoc,
     readonly grid: SnapGrid,
-    readonly lanes: number,
     /** ms: the beat the zoom counts in */
     readonly beat: number,
     public from: number,
     public to: number,
-    readonly fixed: readonly Fixed[] = [],
+    public fixed: readonly Fixed[] = [],
   ) {
     this.line = this.view = this.snap(from).exact;
   }
@@ -53,11 +51,17 @@ export class EditView {
   resize(W: number, H: number): void {
     this.W = W;
     this.H = H;
-    this.laneW = W / this.lanes;
     this.lineY = Math.round(Math.max(H * 0.45, H - EDIT.nowFromBottom));
   }
 
   // ---- geometry ----
+  /** follows the key count, also when an undo changes it */
+  get lanes(): number {
+    return this.chart.keys;
+  }
+  get laneW(): number {
+    return this.W / this.lanes;
+  }
   get pxPerMs(): number {
     return this.ppb / this.beat;
   }
@@ -275,13 +279,22 @@ export class EditView {
   }
   /** After undo/redo the view moves only if the changed row is really out of sight, and then just far enough. */
   reveal(time: number): void {
-    const half = EDIT.noteH / 2;
+    if (this.inSight(time)) return;
     const y = this.yOf(time);
-    if (y >= -half && y <= this.H + half) return;
     const inset = Math.min(1.5 * EDIT.zoom.start / 4, this.H / 2);
     const want = y < 0 ? inset : this.H - inset;
     this.step = null;
     this.settle(time - (this.lineY - want) / this.pxPerMs);
+  }
+  private inSight(time: number): boolean {
+    const half = EDIT.noteH / 2;
+    const y = this.yOf(time);
+    return y >= -half && y <= this.H + half;
+  }
+  /** Shows one of several places: none when one is in sight already, else the nearest. */
+  revealOne(times: readonly number[]): void {
+    if (times.length === 0 || times.some(t => this.inSight(t))) return;
+    this.reveal(times.reduce((a, b) => (Math.abs(b - this.view) < Math.abs(a - this.view) ? b : a)));
   }
   /** Moves the view on; true while it is still moving. */
   advance(dt: number): boolean {

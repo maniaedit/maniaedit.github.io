@@ -106,6 +106,22 @@ export const STRIP = {
   inertPx: 10,
 } as const;
 
+/** The settings screens. They scroll, so nothing there may change under a finger that only passes. */
+export const FORM = {
+  /** sideways, from here on a finger drags the slider ... */
+  slopPx: 8,
+  /** ... if it goes this many times further sideways than up or down */
+  flat: 2,
+  /** further up or down than sideways: it is on its way past. Once it has dragged this far, only beyond this as well */
+  surePx: 24,
+  /** - and + step by 0.1, with a smeared tap too as on the chart (EDIT.confirmPx, confirmMs); held down they go from one half to the next */
+  hold: { grid: 0.5, afterMs: 400, everyMs: 250 },
+  /** the visible part of the page is lower than the page by more than this: a keyboard is open */
+  keyboardPx: 60,
+  /** of a blank chart made from another mode */
+  newKeys: 7,
+} as const;
+
 export const SAVE = {
   /** an edit is written this long after it, or at most maxMs after the first unwritten one */
   quietMs: 350,
@@ -114,7 +130,9 @@ export const SAVE = {
   keep: 4,
   dbName: 'chart7-file-trial',
   dbVersion: 1,
-  format: 1,
+  format: 2,
+  /** index of the first difficulty made here: above that of any file of an archive */
+  madeFrom: 100_000,
   prefsKey: 'chart7-file-trial',
   /** the spare copy written while the page is being closed */
   spareKey: 'chart7-file-trial-spare',

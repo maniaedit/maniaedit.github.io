@@ -3,8 +3,8 @@
 const MiB = 1024 * 1024;
 
 export const OSU = {
-  /** only this key count can be edited in the first version */
-  editableKeys: 7,
+  /** key counts that can be edited */
+  editableKeys: { min: 4, max: 10 },
   maniaMode: 3,
   /** width of the playfield that `x` counts on; the row every mania note is written to */
   playfieldWidth: 512,
@@ -14,17 +14,26 @@ export const OSU = {
   oldVersionShiftMs: 24,
   /** first version written by lazer; it keeps fractions of `x` */
   firstLazerVersion: 128,
+  /** version of the charts made here */
+  newVersion: 14,
   /** version assumed when the file has no "osu file format" line */
   versionWithoutHeader: 14,
   /** fields a file may leave out */
   defaultMeter: 4,
   defaultCircleSize: 5,
   defaultPreviewTime: -1,
+  /** what lazer calls a difficulty without a Version line */
+  defaultName: 'Normal',
   defaultDifficulty: 5,
   defaultSliderMultiplier: 1.4,
+  defaultSliderTickRate: 1,
   /** limits lazer sets on what the file says */
   maxKeys: 18,
   maxDifficulty: 10,
+  /** steps of HP and OD in lazer's editor, per 1 */
+  difficultySteps: 10,
+  /** longest text of one field; lazer has no limit, the name of a file in a zip has */
+  maxFieldChars: 4000,
   minSliderMultiplier: 0.4,
   maxSliderMultiplier: 3.6,
   /** more keys than this are two stages of half as many */

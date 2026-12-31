@@ -12,8 +12,8 @@ export type ReadOnlyReason =
   | 'refused'
   /** Mode is not 3 */
   | 'not-mania'
-  /** mania, but not seven keys */
-  | 'not-7k'
+  /** mania, but with more or fewer keys than can be edited */
+  | 'key-count'
   /** a note starts or ends between two milliseconds */
   | 'fractional-time'
   /** file version below 5 (or unreadable) */
@@ -59,6 +59,11 @@ export interface OsuInfo {
   audio: string;
   background: string;
   previewTime: number;
+  source: string;
+  tags: string;
+  /** as written (8.3, not the 32-bit number lazer makes of it), within lazer's limits */
+  hp: number;
+  od: number;
 }
 
 export interface OsuDoc {
@@ -69,6 +74,10 @@ export interface OsuDoc {
   lines: LineRange[];
   /** bytes before the first line (0 or 3, the BOM) */
   bodyStart: number;
+  /** the headers in file order, by the name lazer takes them for: an unknown one counts as General */
+  sections: { name: string; line: number }[];
+  /** `Section.Key` of General, Editor, Metadata and Difficulty: the line that counts (the last one) and its value */
+  fields: Map<string, { line: number; value: string }>;
   /** line of the first [HitObjects], null when there is none */
   objectsHeader: number | null;
   /** every readable object, in file order */
@@ -93,10 +102,11 @@ function cleanFileName(text: string): string {
   return text.replace(/\\\\/g, '\\').replace(/^"+|"+$/g, '').replace(/\\/g, '/');
 }
 
+const FIELD_SECTIONS = new Set(['General', 'Editor', 'Metadata', 'Difficulty']);
 const SECTIONS = ['General', 'Editor', 'Metadata', 'Difficulty', 'Events', 'TimingPoints', 'Colours', 'HitObjects', 'Variables', 'Fonts', 'CatchTheBeat', 'Mania'];
-const EVENTS = ['Background', 'Video', 'Break', 'Colour', 'Sprite', 'Sample', 'Animation'];
+export const EVENTS = ['Background', 'Video', 'Break', 'Colour', 'Sprite', 'Sample', 'Animation'];
 /** A name, its number, or several names whose numbers are joined, as .NET reads an enum. Null = none of them. */
-function enumOf(text: string, names: readonly string[]): number | null {
+export function enumOf(text: string, names: readonly string[]): number | null {
   const wanted = trim(text);
   if (/^[+-]?\d+$/.test(wanted)) return readInteger(wanted);
   let value = 0;
@@ -137,6 +147,8 @@ function parseUtf8(source: Uint8Array): OsuDoc {
   let version: number | null = null;
   let refused = false;
   let section: string | undefined = 'General';
+  const sections: OsuDoc['sections'] = [];
+  const fields: OsuDoc['fields'] = new Map();
   let objectsHeader: number | null = null;
   let mode = 0;
   const settings: Settings = {
@@ -155,12 +167,16 @@ function parseUtf8(source: Uint8Array): OsuDoc {
     artist: '',
     artistUnicode: '',
     creator: '',
-    difficulty: '',
+    difficulty: OSU.defaultName,
     beatmapId: null,
     beatmapSetId: null,
     audio: '',
     background: '',
     previewTime: OSU.defaultPreviewTime,
+    source: '',
+    tags: '',
+    hp: OSU.defaultDifficulty,
+    od: OSU.defaultDifficulty,
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -187,8 +203,13 @@ function parseUtf8(source: Uint8Array): OsuDoc {
     if (text.startsWith('[') && text.endsWith(']')) {
       // what lazer does not know counts as [General]
       section = SECTIONS[enumOf(text.slice(1, -1), SECTIONS) ?? 0];
+      if (section) sections.push({ name: section, line: i });
       if (section === 'HitObjects') objectsHeader ??= i;
       continue;
+    }
+    if (section && FIELD_SECTIONS.has(section)) {
+      const [key, value] = keyValue(text);
+      fields.set(`${section}.${key}`, { line: i, value });
     }
     switch (section) {
       case 'General': {
@@ -203,17 +224,21 @@ function parseUtf8(source: Uint8Array): OsuDoc {
         break;
       case 'Difficulty': {
         const [key, value] = keyValue(text);
-        const number = readFloat(value.replace(/,/g, '')); // thousands
+        const written = value.replace(/,/g, ''); // thousands
+        const number = readFloat(written);
         if (number === null) break;
         if (key === 'CircleSize') settings.circleSize = number;
-        else if (key === 'HPDrainRate') settings.drainRate = number;
-        else if (key === 'OverallDifficulty') {
+        else if (key === 'HPDrainRate') {
+          settings.drainRate = number;
+          info.hp = readDecimal(written) ?? info.hp;
+        } else if (key === 'OverallDifficulty') {
           settings.overallDifficulty = number;
+          info.od = readDecimal(written) ?? info.od;
           if (!hasApproachRate) settings.approachRate = number;
         } else if (key === 'ApproachRate') {
           settings.approachRate = number;
           hasApproachRate = true;
-        } else if (key === 'SliderMultiplier') settings.sliderMultiplier = readDecimal(value.replace(/,/g, '')) ?? settings.sliderMultiplier;
+        } else if (key === 'SliderMultiplier') settings.sliderMultiplier = readDecimal(written) ?? settings.sliderMultiplier;
         break;
       }
       case 'Events': {
@@ -244,6 +269,8 @@ function parseUtf8(source: Uint8Array): OsuDoc {
   const within = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
   settings.circleSize = within(settings.circleSize, 1, OSU.maxKeys);
   for (const key of ['drainRate', 'overallDifficulty', 'approachRate'] as const) settings[key] = within(settings[key], 0, OSU.maxDifficulty);
+  info.hp = within(info.hp, 0, OSU.maxDifficulty);
+  info.od = within(info.od, 0, OSU.maxDifficulty);
   settings.sliderMultiplier = within(settings.sliderMultiplier, OSU.minSliderMultiplier, OSU.maxSliderMultiplier);
   let keys = roundHalfEven(settings.circleSize);
   if (keys > OSU.maxStageKeys) keys = 2 * Math.floor(keys / 2);
@@ -296,7 +323,7 @@ function parseUtf8(source: Uint8Array): OsuDoc {
   const readOnly: ReadOnlyReason[] = [];
   if (refused || mixed) readOnly.push('refused');
   if (!mania) readOnly.push('not-mania');
-  else if (keys !== OSU.editableKeys) readOnly.push('not-7k');
+  else if (keys < OSU.editableKeys.min || keys > OSU.editableKeys.max) readOnly.push('key-count');
   if (version < OSU.firstUnshiftedVersion) readOnly.push('old-version');
   if (notes.some((n) => !Number.isInteger(n.time) || (n.end !== null && !Number.isInteger(n.end))))
     readOnly.push('fractional-time');
@@ -306,6 +333,8 @@ function parseUtf8(source: Uint8Array): OsuDoc {
     source,
     lines,
     bodyStart,
+    sections,
+    fields,
     objectsHeader,
     objects,
     chart: { keys, mode, version, points, notes },
@@ -339,6 +368,8 @@ function readMetadata(info: OsuInfo, key: string, value: string): void {
   else if (key === 'ArtistUnicode') info.artistUnicode = value;
   else if (key === 'Creator') info.creator = value;
   else if (key === 'Version') info.difficulty = value;
+  else if (key === 'Source') info.source = value;
+  else if (key === 'Tags') info.tags = value;
   else if (key === 'BeatmapID') info.beatmapId = readInteger(value) ?? info.beatmapId;
   else if (key === 'BeatmapSetID') info.beatmapSetId = readInteger(value) ?? info.beatmapSetId;
 }

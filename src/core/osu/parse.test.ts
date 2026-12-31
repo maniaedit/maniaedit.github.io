@@ -117,6 +117,10 @@ describe('reading', () => {
       audio: 'Sub/Song.MP3',
       background: 'a b.png',
       previewTime: 1234,
+      source: '',
+      tags: 'one two',
+      hp: 8,
+      od: 8,
     });
     const events = (lines: string) => parseOsu(utf8(sampleOsu().replace('0,0,"bg.jpg",0,0', lines))).info.background;
     expect(events('Video,0,"clip.mp4"\r\n1,0,"pic.png"')).toBe('pic.png');
@@ -125,10 +129,26 @@ describe('reading', () => {
   });
 });
 
+describe('settings', () => {
+  const info = (from: string, to: string) => parseOsu(utf8(sampleOsu().replace(from, to))).info;
+  it('HP and OD are as written, within what lazer allows', () => {
+    expect(info('HPDrainRate:8', 'HPDrainRate: 8.3 // x').hp).toBe(8.3);
+    expect(info('HPDrainRate:8', 'HPDrainRate:11').hp).toBe(10);
+    expect(info('OverallDifficulty:8', 'OverallDifficulty:-1').od).toBe(0);
+    expect(info('OverallDifficulty:8', 'OverallDifficulty:abc').od).toBe(5);
+    expect(info('OverallDifficulty:8\r\n', '').od).toBe(5);
+    expect(info('HPDrainRate:8', 'HPDrainRate:3\r\nHPDrainRate:4').hp).toBe(4);
+  });
+});
+
 describe('view-only', () => {
   it.each<[string, SampleOptions, string[]]>([
     ['another mode', { mode: 0 }, ['not-mania']],
-    ['four keys', { keys: 4 }, ['not-7k']],
+    ['three keys', { keys: 3 }, ['key-count']],
+    ['four keys', { keys: 4 }, []],
+    ['ten keys', { keys: 10 }, []],
+    ['eleven, which lazer plays as two stages of five', { keys: 11 }, []],
+    ['twelve keys', { keys: 12 }, ['key-count']],
     ['a fractional start', { objects: ['36,192,100.5,1,0'] }, ['fractional-time']],
     ['a fractional end', { version: 128, objects: ['36,192,100,128,0,200.25:0:0:0:0:'] }, ['fractional-time']],
     ['version 4', { version: 4 }, ['old-version']],

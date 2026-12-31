@@ -1,13 +1,14 @@
 /** A set: one archive (.osz or .olz) with its difficulties and the files they point to. */
 import { ZIP } from '../numbers';
 import { sameBytes } from '../osu/lines';
-import { type OsuDoc, type OsuInfo, parseOsu } from '../osu/parse';
+import { type OsuDoc, parseOsu } from '../osu/parse';
+import { fileNameOf, nameKey, storyboardNameOf } from './names';
 import { readEntry, readZip, type ZipArchive, type ZipEntry, ZipError, type ZipErrorCode } from './read';
-import { writeZip } from './write';
+import { writeZip, type ZipAddition } from './write';
 
 export interface Difficulty {
   /** `entry.index` is the key for exporting */
-  entry: ZipEntry;
+  entry: Pick<ZipEntry, 'index' | 'name'>;
   /** null when the file could not be read; `error` says why */
   doc: OsuDoc | null;
   error: ZipErrorCode | null;
@@ -62,26 +63,42 @@ export function openOsz(bytes: Uint8Array): OszSet {
     d.audio = findFile(set, d.doc?.info.audio ?? '') ?? repair(set, d.doc?.info.audio ?? '');
     d.background = findFile(set, d.doc?.info.background ?? '') ?? repair(set, d.doc?.info.background ?? '');
   }
+  const storyboard = set.difficulties.find(isRead)?.doc;
+  if (storyboard && !findStoryboard(set)) repair(set, storyboardNameOf(storyboard));
   const seen = new Set<string>();
   for (const entry of files) {
     const name = nameOf(set, entry);
-    if (seen.has(name.toLowerCase())) set.clashes.push(name);
-    seen.add(name.toLowerCase());
+    if (seen.has(nameKey(name))) set.clashes.push(name);
+    seen.add(nameKey(name));
   }
   return set;
 }
 
 export const nameOf = (set: OszSet, entry: ZipEntry): string => set.renamed.get(entry.index) ?? entry.name;
 
+/** Difficulties lazer reads. The first of them gives the whole set its name. */
+const isRead = (d: Difficulty): boolean => d.doc !== null && !d.nested;
+
+/** The storyboard of the whole set, and the difficulty it is called after. */
+export function findStoryboard(set: OszSet): { entry: ZipEntry; doc: OsuDoc } | null {
+  const doc = set.difficulties.find(isRead)?.doc;
+  const entry = doc ? findFile(set, storyboardNameOf(doc)) : null;
+  return doc && entry ? { entry, doc } : null;
+}
+
+/** What .NET makes of U+00A0 to U+00FF when it writes Shift-JIS. */
+const PLAIN = '?!￠￡?\\|§¨ca≪￢-R￣°±23´μ¶・，1o≫????AAAAAAACEEEEIIIIDNOOOOO×OUUUUYTsaaaaaaaceeeeiiiidnooooo÷ouuuuyty';
+const FIRST_PLAIN = 0xa0;
+
 /**
  * "For compatibility" exports of lazer write names in Shift-JIS: what that does not know becomes "?" (Hangul), or for
  * accented letters a plain one, always one for one.
  */
 function isRemainsOf(name: string, real: string): boolean {
-  if (name.length !== real.length || name.toLowerCase() === real.toLowerCase()) return false;
+  if (name.length !== real.length || nameKey(name) === nameKey(real)) return false;
   return [...Array(name.length).keys()].every((i) => {
     const [is, was] = [name[i]!, real[i]!];
-    return is.toLowerCase() === was.toLowerCase() || (is === '?' && was > '\x7f') || (was > '\x7f' && was <= '\xff');
+    return nameKey(is) === nameKey(was) || (is === '?' && was > '\x7f') || is === PLAIN[was.charCodeAt(0) - FIRST_PLAIN];
   });
 }
 
@@ -95,31 +112,26 @@ function repair(set: OszSet, path: string): ZipEntry | null {
   return entry;
 }
 
-/** The name osu! gives a .osu file. */
-function fileNameOf({ artist, title, creator, difficulty }: OsuInfo): string {
-  return `${artist} - ${title} (${creator}) [${difficulty}].osu`.replace(/[\u0000-\u001f"*/:<>?\\|]/g, '');
-}
-
 /** Looks a file up by the path written in a .osu: from the top of the set, any letter case. */
 export function findFile(set: OszSet, path: string): ZipEntry | null {
   if (path === '') return null;
-  const full = (set.root + path).toLowerCase();
-  return set.zip.entries.find((e) => !e.directory && nameOf(set, e).toLowerCase() === full) ?? null;
+  const full = nameKey(set.root + path);
+  return set.zip.entries.find((e) => !e.directory && nameKey(nameOf(set, e)) === full) ?? null;
 }
 
 /**
- * The set with some .osu files changed, by entry index. Everything else is copied packed as it was.
+ * The set with some .osu files changed or renamed, by entry index, and new ones added. Everything else is copied packed as it was.
  * Charts equal to what the archive holds are left alone, so an unedited set keeps all its bytes, unless it has names to
  * put right.
  */
-export function exportOsz(set: OszSet, charts: ReadonlyMap<number, Uint8Array>): Uint8Array {
+export function exportOsz(set: OszSet, charts: ReadonlyMap<number, Uint8Array>, add: readonly ZipAddition[] = [], rename: ReadonlyMap<number, string> = new Map()): Uint8Array {
   const changed = new Map<number, Uint8Array>();
   for (const [index, bytes] of charts) {
     const difficulty = set.difficulties.find((d) => d.entry.index === index);
     if (!difficulty?.doc) throw new RangeError(`no chart ${index}`);
     if (!sameBytes(difficulty.doc.original, bytes)) changed.set(index, bytes);
   }
-  return writeZip(set.zip, changed, [], set.renamed);
+  return writeZip(set.zip, changed, add, new Map([...set.renamed, ...rename]));
 }
 
 function isSystemFile(name: string): boolean {

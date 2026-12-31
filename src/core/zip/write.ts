@@ -1,10 +1,11 @@
 import { deflateSync } from 'fflate';
 import { ZIP } from '../numbers';
 import { crc32 } from './crc32';
+import { nameKey } from './names';
 import { FLAG, plainExtra, SIG, SIZE, type ZipArchive, type ZipEntry, ZipError } from './read';
 
 export interface ZipAddition {
-  /** ASCII only, '/' separators */
+  /** '/' separators; marked as UTF-8 when it is not ASCII */
   name: string;
   data: Uint8Array;
 }
@@ -37,14 +38,14 @@ export function writeZip(
       ...(name !== undefined && { nameBytes: new TextEncoder().encode(name), flags: entry.flags | FLAG.utf8 }),
     };
   });
-  const names = new Set(entries.map((e) => (rename.get(e.index) ?? e.name).toLowerCase()));
+  const names = new Set(entries.map((e) => nameKey(rename.get(e.index) ?? e.name)));
   for (const { name, data } of add) {
-    if (!/^[\x20-\x7e]+$/.test(name) || /[\\:]|^\/|\/$|(^|\/)\.\.(\/|$)/.test(name)) throw new ZipError('bad-path', name);
-    if (names.has(name.toLowerCase())) throw new RangeError(`${name} exists`);
-    names.add(name.toLowerCase());
+    if (!/^[^\0-\x1f]+$/.test(name) || /[\\:]|^\/|\/$|(^|\/)\.\.(\/|$)/.test(name)) throw new ZipError('bad-path', name);
+    if (names.has(nameKey(name))) throw new RangeError(`${name} exists`);
+    names.add(nameKey(name));
     records.push({
       nameBytes: new TextEncoder().encode(name),
-      flags: 0,
+      flags: /[^\x20-\x7e]/.test(name) ? FLAG.utf8 : 0,
       versionMadeBy: 20,
       versionNeeded: 20,
       dosTime: 0,

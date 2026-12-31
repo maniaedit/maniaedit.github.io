@@ -1,38 +1,43 @@
 # Core: files, zip, timing (for whoever changes src/core)
 
 [files]
-The project skeleton and the .osu and .osz core are done here. Typecheck and build pass, and 228 tests pass in about 6 s (this includes the other agent's time/ tests). The first version was written from memory of lazer. It has since been compared with osu!lazer 2026.1204.0 itself, run without a window; see the end of each part.
+The project skeleton and the .osu and .osz core are done here. Typecheck and build pass, and so do the tests (`npm test`). The first version was written from memory of lazer. It has since been compared with osu!lazer 2026.1204.0 itself, run without a window; see the end of each part.
 
 ## Project
 - `npm test`, `npm run typecheck`, `npm run build` (single file, `dist/index.html`). `npm run typecheck` also runs `tsconfig.core.json`, which checks `src/core` without DOM types.
-- `index.html` (title "7K") and `src/main.ts` are empty placeholders for the screens.
+- `index.html` holds the screens, `src/main.ts` starts `src/app/app.ts`.
 - `src/core/types.ts` is exactly as asked. `src/core/numbers.ts` is the one number table (mine: `OSU`, `ZIP`; the time agent added its own sections there).
 - `src/core/testing/fixtures.ts` builds made-up charts and zips. No real maps.
 
 ## API: `src/core/osu`
 - **`parseOsu(bytes) → OsuDoc`** gives:
   - `chart`: notes sorted by time, points in file order
-  - `info`: title, artist, creator, difficulty, IDs, audio, background, previewTime
+  - `info`: title, artist, creator, difficulty, source, tags, IDs, audio, background, previewTime, `hp` and `od` as written
+  - `fields`: `Section.Key` → the line that counts and its value; `sections`: the headers
   - `issues`: `{kind: slider | spinner | mixed-object | unreadable-object | unreadable-timing, line, text, time, col, end}`; sliders and spinners have the column, start and end lazer gives them
-  - `readOnly`: empty means editable; otherwise `refused | not-mania | not-7k | fractional-time | old-version | encoding | rewrite`
+  - `readOnly`: empty means editable; otherwise `refused | not-mania | key-count (not 4 to 10) | fractional-time | old-version | encoding | rewrite`
   - `original`: the bytes as given
-- **`writeOsu(doc, notes) → bytes`**
+- **`writeOsu(doc, notes, {keys?, fields?}) → bytes`**
   - Untouched notes return the same `original` array.
   - Otherwise only affected lines change. The result is parsed again and compared before it is returned, and `OsuWriteError` is thrown on any difference.
+  - `fields` changes the value in its own line; a value that reads the same is not written. A missing line goes to the end of its section, a missing section to the end of the file. Allowed in view-only charts and other modes (`canSetFields`), but not in files that are refused, UTF-16, or do not read back.
+  - `keys` writes `CircleSize` and the x of every note for the new count. Notes without a lane there must be gone already.
   - A note keeps its `line`; new or copied notes have `line: null`.
   - On 8,000 notes, parsing takes about 20 ms and writing about 30 ms on this machine.
-- **`setFields(bytes, [{section, key, value}])`** is the only function that changes metadata or IDs, and only when called.
+- **`setFields(bytes, [{section, key, value}])`** is the same for bytes.
+- **`blankOsu(doc, keys) → bytes`** makes a v14 mania chart without notes from a chart of any mode.
 - Also exported: `isUntouched`, `sameNote`, `byTime`, `columnOfX`, `xOfColumn`.
 
 ## API: `src/core/zip`
 - **`openOsz(bytes) → OszSet`** works for .osz and .olz. Each difficulty has `{entry, doc, error, audio, background}`. One damaged .osu does not block the others.
 - **`exportOsz(set, Map<entry.index, osuBytes>)`** returns the original bytes if nothing changed. Exception: names destroyed by lazer's "For compatibility" export (`renamed`) are always put right.
-- Also exported: `findFile`, `readZip`, `readEntry`, `writeZip(archive | null, replace, add)`. Added files need ASCII names.
+- `exportOsz` also takes files to add and names to change. Names that are not ASCII are marked as UTF-8.
+- Also exported: `fileNameOf(info)` (osu!'s name for a .osu), `storyboardNameOf(doc)`, `findStoryboard(set)`, `nameKey(name)` (the same for two names that lazer takes for one), `findFile`, `readZip`, `readEntry`, `writeZip(archive | null, replace, add, rename)`.
 - **`ZipError.code`** is one of `not-zip | corrupt | zip64 | encrypted | multi-disk | bad-path | too-big | bomb | method | bad-data`.
 
 ## For the screens agent
 - **Undo:** use `ChartDoc` from `src/core/time/history.ts`, then `writeOsu(doc, chartDoc.notes.sorted)`. A 40-seed random test covers this pair. I left no second editor in the product; the simple one in `testing/` is for tests only.
-- **Timing changes are not written.** `writeOsu` ignores `ChartDoc.setPoints`, so keep imported timing read-only. Creating a new v14 difficulty is not built either.
+- **Timing changes are not written.** `writeOsu` ignores `ChartDoc.setPoints`, so keep imported timing read-only.
 - **The screen must prevent** two notes on the same column and time, and zero-length long notes. The core writes both as given.
 - **Pasted notes** get the default hitsound, because `Note` has no hitsound field. Moving, mirroring or resizing a note keeps its own hitsounds.
 - **Limits** are in the `ZIP` table: archive 512 MiB, one file 384 MiB, 1 GiB unpacked.
@@ -49,9 +54,23 @@ The project skeleton and the .osu and .osz core are done here. Typecheck and bui
 - `src/core/testing/lazer-cases.ts` holds made-up files, `lazer-answers.ts` what lazer made of them, `src/app/lazer.test.ts` compares.
 - About 9,200 other files, made up or used in place, were compared outside of this folder: notes, columns, long note ends, timing, SV, sliders with a written length and spinners are the same.
 - Known differences: a slider whose line has no length and which is a curve gets an estimated end; times beyond 24 days.
-- Lazer reads names without the UTF-8 flag as Shift-JIS. It refuses a set with two names that differ only in letter case, ignores .osu files in sub-folders, and ignores .zip.
+- Lazer reads names without the UTF-8 flag as Shift-JIS. It refuses a set with two names that differ only in letter case as .NET sees it (µ and μ, σ and ς are one, ſ and s are not; `nameKey`), ignores .osu files in sub-folders, and ignores .zip.
 - A set with a BeatmapSetID above 0 replaces the installed one with that ID; with 0 or less it is added beside it.
+- A set may hold two difficulties of one name, but lazer's editor cannot save a difficulty while another file has the name it wants. So new names must differ (without regard to capitals and to signs a file name cannot have), and a difficulty takes its file name along with its name, Title, Artist and Creator if that was osu!'s own, as in that editor. A file that has a name another difficulty needs gets its own.
+- The storyboard of a set (.osb) is only found under `Artist - Title (Creator).osb` of the first difficulty in the archive, so it is renamed with them. A difficulty without a Version line is called Normal.
+- A new difficulty of lazer keeps red lines, kiai, picture, video, storyboard and bookmarks, SV only when made from mania, no breaks; it sets HP, OD and all volumes back to their defaults, which `blankOsu` does not.
+- Settings, key counts and new difficulties: `tools/lazer/settings/` (README there).
 - Not measured: whether the file reaches lazer from the phone's download folder.
+
+## Settings and new difficulties (`src/app/song.ts`, `src/app/settings.ts`, no DOM)
+- Values of the file stay in the file; `Song` keeps only what differs from it, writes it on export, reads the new file back and compares.
+- `song.info`: Title, Artist, ... and preview of all difficulties at once. `song.settings(index)`: name, HP, OD; null where they cannot be changed. Both have `get → {value, original, changed, mixed}`, `check`, `set` (null, or why not), `reset`, `changes`.
+- `song.keys / canSetKeys / notesLost / setKeys`: on the undo stack of the chart.
+- `song.suggestName / checkName / canCopy / canBlank / copy / blank / isMade / remove`. A made difficulty is a text of its own (`made`) under an index from `SAVE.madeFrom` on; edits to it are kept like those of any other.
+- For the list: `song.nameOf`, `keys`, `notesOf` (all notes of now), `isMania`, `sharesName`. The screens are in `src/app/forms.ts`; their fields (`src/view/fields.ts`) know no song, only a source with `get / set / reset`.
+- `parseClock(text)` in `src/app/notes.ts` reads a typed time. An empty chart opens at its first red line.
+- `song.difficulties` has the made ones too, `song.set.difficulties` only those of the file.
+- Records on the phone are format 2; `upgraded()` in `store.ts` brings format 1 up to it. `by` and `on` tell two pages with one record apart (`keyFor()`).
 
 [time]
 STATUS: `src/core/time/` is done.
@@ -106,6 +125,7 @@ Not copied: the 2.3 % longer time range of the Argon and Triangles skins (this a
 - `begin()` returns a gesture: `add`, `remove(id)`, `replace(id, change)`, `setPoints`, then `commit()` or `cancel()`.
 - `edit(g => …)` groups several edits as one step. `undo()`, `redo()`, `canUndo`, `canRedo`, `revision` (for autosave), `notes`, `points`.
 - A gesture with no net effect makes no undo step.
+- `keys`, `notesBeyond(keys)` and `setKeys(keys)`: another key count is one step together with the notes it deletes. Going straight back to a count of a moment ago is an undo. Those notes wait in `beyond` (kept on the phone too) and return, in one step, when their lanes do. `add` throws and `replace` returns false for a lane that does not exist.
 - Two thumbs may have gestures open together. An edit on a note the other thumb holds returns false.
 - `undo()` returns null while a gesture is open.
 

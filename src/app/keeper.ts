@@ -1,15 +1,24 @@
-/** Writes the edited charts of the open song to the store: within a second of an edit, and when the page goes away. */
+/** Writes everything that was changed in the open song to the store: within a second of an edit, and when the page goes away. */
 import { SAVE } from '../data/config';
 import { log } from './log';
 import type { Song } from './song';
 import type { Kept, Store } from './store';
 
+/** this visit: another page may have the same record open */
+const VISIT = Math.random().toString(36).slice(2, 8);
+
 export class Keeper {
   private kept: Kept | null = null;
   private song: Song | null = null;
+  /** the key the last write went to */
+  private keptAs = '';
   private dirtySince = 0;
+  /** the last write failed: there is something to write, though nothing is new */
+  private failed = false;
+  private writing = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private fileKept: Promise<boolean> = Promise.resolve(false);
+  /** the file itself on its way to the store or there; null = not yet, or it failed */
+  private fileKept: Promise<boolean> | null = null;
   /** false = the latest edits are not on the phone */
   ok = true;
   where: () => Kept['at'] = () => null;
@@ -23,78 +32,91 @@ export class Keeper {
   open(song: Song, old: Kept | null, now: boolean): void {
     this.song = song;
     this.ok = true;
+    this.failed = false;
     this.dirtySince = 0;
     clearTimeout(this.timer);
-    this.kept = old ?? { format: SAVE.format, key: song.key, name: song.name, size: song.bytes.length, openedAt: Date.now(), editedAt: 0, charts: [], added: 0, removed: 0, at: null };
-    this.fileKept = old ? Promise.resolve(true) : now ? this.addFile() : Promise.resolve(false);
-    this.lazy = !old && !now;
+    this.kept = old
+      ? { ...old, by: VISIT, on: old.editedAt }
+      : { format: SAVE.format, key: song.key, name: song.name, size: song.bytes.length, openedAt: Date.now(), editedAt: 0, charts: [], settings: [], info: {}, made: [], place: null, added: 0, removed: 0, at: null, by: VISIT, on: 0 };
+    this.keptAs = this.kept.key;
+    this.fileKept = old ? Promise.resolve(true) : null;
+    if (now) void this.addFile().then(ok => this.result(song, ok));
   }
-  private lazy = false;
+  /** With the record. Tried anew with the next write when it fails. */
   private addFile(): Promise<boolean> {
-    return this.store.addFile(this.kept!, this.song!.bytes).then(ok => this.result(ok));
+    const adding = this.store.addFile(this.kept!, this.song!.bytes).then(ok => {
+      if (!ok && this.fileKept === adding) this.fileKept = null;
+      return ok;
+    });
+    return (this.fileKept = adding);
   }
-  private result(ok: boolean): boolean {
+  private result(song: Song, ok: boolean): boolean {
     if (ok) log.save.ok++;
     else log.save.failed++;
-    if (ok !== this.ok) {
+    if (song === this.song && ok !== this.ok) {
       this.ok = ok;
       this.changed();
     }
     return ok;
   }
 
+  /** Whether the open song has edits that the record of this key has not. */
+  isAheadOf(key: string): boolean {
+    return !this.ok && this.song !== null && key === this.keptAs;
+  }
+
   edited(): void {
     const t = performance.now();
     if (!this.dirtySince) this.dirtySince = t;
     clearTimeout(this.timer);
-    if (this.lazy) {
+    if (!this.fileKept) {
       void this.flush(); // the first edit of the practice song: from now on its file is needed
       return;
     }
     this.timer = setTimeout(() => void this.flush(), Math.min(SAVE.quietMs, Math.max(0, SAVE.maxMs - (t - this.dirtySince))));
   }
 
-  private writing = 0;
-  /** The page may be gone in a moment: the database may be too slow for that, so a spare copy is written first. */
+  /** The page may be gone in a moment: the database may be too slow for that, so a spare copy is written as well. */
   closing(): void {
-    const { kept } = this;
-    if (!this.dirtySince && !this.writing) return;
-    const last = this.flush();
-    if (kept?.editedAt) this.store.keepSpare(kept);
-    void last;
+    if (!this.dirtySince && !this.failed && !this.writing) return;
+    void this.flush();
+    if (this.kept?.editedAt) this.store.keepSpare(this.kept);
   }
 
-  /** Writes what is not written yet. Everything up to the storage call happens at once. */
+  /** Writes what is not written yet, also what could not be written before. */
   flush(): Promise<boolean> {
     clearTimeout(this.timer);
     const { song, kept } = this;
-    if (!song || !kept || !this.dirtySince) return Promise.resolve(this.ok);
+    if (!song || !kept || (!this.dirtySince && !this.failed)) return Promise.resolve(this.ok);
     this.dirtySince = 0;
+    this.failed = false;
     const t0 = performance.now();
     try {
       const summary = song.summary();
-      kept.charts = [...song.drafts()].map(([index, { bytes, lines }]) => ({ index, bytes: bytes.slice(), lines }));
+      Object.assign(kept, song.keep());
       kept.added = summary.reduce((n, d) => n + d.added, 0);
       kept.removed = summary.reduce((n, d) => n + d.removed, 0);
       kept.editedAt = Date.now();
       kept.at = this.where();
     } catch (e) {
       log.error('write', e);
-      return Promise.resolve(this.result(false));
+      this.failed = true;
+      return Promise.resolve(this.result(song, false));
     }
     log.save.buildMs = Math.max(log.save.buildMs, Math.round(performance.now() - t0));
-    const { store } = this;
-    if (this.lazy) {
-      this.lazy = false;
-      this.fileKept = this.addFile();
-      return this.fileKept;
-    }
-    // Without the file itself the chart alone is of no use, so a chart only counts as kept when the file is.
     this.writing++;
-    return Promise.all([store.save({ ...kept }), this.fileKept]).then(([a, b]) => {
+    // Without the file itself the charts alone are of no use, so they only count as kept when the file is.
+    const written = this.fileKept
+      ? Promise.all([this.store.save({ ...kept }, song.bytes), this.fileKept]).then(([key, file]) => (file ? key : null))
+      : this.addFile().then(ok => (ok ? kept.key : null));
+    return written.then(key => {
       this.writing--;
       log.save.ms = Math.max(log.save.ms, Math.round(performance.now() - t0));
-      return this.result(a && b);
+      if (song === this.song) {
+        if (key !== null) this.keptAs = key;
+        else this.failed = true;
+      }
+      return this.result(song, key !== null);
     });
   }
 }

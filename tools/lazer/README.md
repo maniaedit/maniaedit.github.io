@@ -4,7 +4,8 @@
 
 - `scroll/` 스크롤 위치, 마디선, 노트가 그려지는 자리, 에디터가 놓는 시각
 - `files/` .osu 읽기, 고친 파일을 lazer 가 다시 읽은 결과, 앱을 껐다 켠 뒤의 결과
-- `import/` 내보낸 .osz 를 lazer 의 가져오기로 넣은 결과
+- `settings/` 설정과 키 수를 바꾼 파일, 새 난이도. `gen.ts` 로 만들고, `files/dump` 가 읽은 결과를 `compare.mjs` 로 견준다. `sets.mjs` 는 내보낸 .osz 를 `import/runner` 로 lazer 에 넣고 그 에디터로 저장까지 해 본다
+- `import/` 내보낸 .osz 를 lazer 의 가져오기로 넣은 결과. 스토리보드가 따라왔는지는 `story` 가 층마다 센 그림 수로 본다
 
 쓰려면 dotnet 10 SDK 가 있어야 한다(`apt-get install dotnet-sdk-10.0`). 임시 폴더에서 쓰던 것을 그대로 옮긴 것이라 경로는 손봐야 할 수 있다. `.ts` 는 `node_modules/.bin/rolldown 파일.ts --platform node --format esm -o 결과.mjs` 로 묶어 node 로 돌린다. lazer 의 시험 맵은 남의 것이므로 이 저장소에 넣지 않고, 필요하면 `ppy/osu` 를 따로 내려받아 그 자리에서 읽는다.
 

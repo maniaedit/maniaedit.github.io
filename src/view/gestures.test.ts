@@ -7,8 +7,8 @@ import { Gestures } from './gestures';
 
 function setup(notes: Omit<Note, 'id' | 'line'>[] = [], writable = true, beatLength = 400) {
   const points = [{ time: 0, beatLength, meter: 4, uninherited: true, line: 0 }];
-  const doc = new ChartDoc({ points, notes: notes.map((n, id) => ({ ...n, id, line: id + 10 })) });
-  const v = new EditView(doc, new SnapGrid(points), 7, beatLength, 0, 60_000);
+  const doc = new ChartDoc({ keys: 7, points, notes: notes.map((n, id) => ({ ...n, id, line: id + 10 })) });
+  const v = new EditView(doc, new SnapGrid(points), beatLength, 0, 60_000);
   v.resize(384, 514);
   v.jump(8000);
   const heard: string[] = [];
@@ -23,6 +23,7 @@ function setup(notes: Omit<Note, 'id' | 'line'>[] = [], writable = true, beatLen
   return {
     v, g, heard, x, y,
     notes: () => doc.notes.sorted.map(n => `${n.col}:${n.time}${n.end === null ? '' : `-${n.end}`}`),
+    doc,
     undo: () => doc.undo(),
     redo: () => doc.redo(),
     lines: () => doc.notes.sorted.map(n => n.line),
@@ -49,6 +50,22 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('the key count changes under a finger', () => {
+  it('a finger on a lane that is gone writes nothing', () => {
+    const s = setup();
+    s.doc.setKeys(10);
+    s.down(1, s.x(9), s.y(8000));
+    s.doc.setKeys(7);
+    s.wait(40);
+    s.up(1);
+    expect([s.notes(), s.doc.keys]).toEqual([[], 7]);
+    s.down(1, s.x(6), s.y(8000));
+    s.wait(40);
+    s.up(1);
+    expect(s.notes()).toEqual(['6:8000']);
+  });
 });
 
 describe('chords have one time', () => {

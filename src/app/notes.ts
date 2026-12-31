@@ -128,6 +128,25 @@ export function clockText(ms: number, digits = 3): string {
   return digits ? `${main}.${String(v % 1000).padStart(3, '0')}` : main;
 }
 
+/**
+ * What a typed time means, in ms: "1:23.456", "01:23:456" as lazer copies it, "83456" ms, "83.456" s. A number pad has
+ * no colon, so any sign will do between the parts, and "1.23" is a minute and 23 seconds. Null when it is no time.
+ */
+export function parseClock(text: string): number | null {
+  const t = text.trim().replace(/[:.,\s]+$/, '');
+  if (!/^\d+(?:[:.,\s]+\d+){0,2}$/.test(t)) return null;
+  const parts = t.split(/[:.,\s]+/);
+  const point = /[.,]\d+$/.test(t);
+  const fraction = (s: string): number => (point ? Number(`0.${s}`) * 1000 : Number(s));
+  const [a, b, c] = parts as [string, string?, string?];
+  let ms: number;
+  if (b === undefined) ms = Number(a);
+  else if (c === undefined && point && !(b.length === 2 && Number(b) < 60)) ms = Number(a) * 1000 + fraction(b);
+  else if (Number(b) > 59 || (c !== undefined && fraction(c) > 999)) return null;
+  else ms = Number(a) * 60_000 + Number(b) * 1000 + (c === undefined ? 0 : fraction(c));
+  return Math.round(ms);
+}
+
 /** Original name with a suffix, always .osz. */
 export function exportName(name: string, suffix: string, maxChars: number): string {
   const base = name

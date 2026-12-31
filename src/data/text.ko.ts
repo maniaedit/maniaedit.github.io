@@ -1,6 +1,7 @@
 /** Every word on the screens. Mapper terms stay English. */
 import type { OsuDoc } from '../core/osu';
 import type { ZipErrorCode } from '../core/zip';
+import type { Change, Problem } from '../app/settings';
 
 export const TEXT = {
   open: '파일 열기',
@@ -50,10 +51,34 @@ export const TEXT = {
   clash: 'lazer에서 안 열림: 같은 이름의 파일',
   noAudio: '소리 파일 없음',
   repaired: '깨진 파일 이름 복구',
+  /** its new name belongs to another file */
+  noStoryboard: '스토리보드가 바뀜: 같은 이름의 .osb',
   nested: '하위 폴더. lazer가 무시함',
   buildFailed: '파일을 만들지 못함',
-  unchanged: '바뀐 난이도 없음',
-  changed: '바뀐 난이도',
+  unchanged: '바뀐 것 없음',
+  // --- settings and new difficulties ---
+  setup: '난이도 설정',
+  settings: '설정',
+  info: '곡 정보',
+  make: '새 난이도',
+  makeNow: '만들기',
+  blank: '빈 채보',
+  source: '원본',
+  openChart: '열기',
+  remove: '삭제',
+  cancel: '취소',
+  /** a difficulty made here */
+  isNew: '새',
+  sameName: '같은 이름',
+  /** the difficulties of the file disagree on a value */
+  mixed: '난이도마다 다름',
+  /** files of the set that the song info cannot be written into */
+  leftAlone: '곡 정보를 못 바꾸는 파일',
+  /** fills in the time where a chart was last left in EDIT */
+  place: 'EDIT 위치',
+  none: '없음',
+  toFile: '파일 값으로',
+  again: '바꾼 값으로',
 } as const;
 
 export const OPEN_ERROR: Record<ZipErrorCode | 'no-charts' | 'unreadable', string> = {
@@ -75,9 +100,34 @@ type Reason = OsuDoc['readOnly'][number];
 export const READ_ONLY: Record<Reason, string> = {
   refused: 'lazer에서 안 열림',
   'not-mania': '다른 모드',
-  'not-7k': '7K 아님',
+  'key-count': '4K~10K 아님',
   'fractional-time': '소수 시각',
   'old-version': '옛 형식',
   encoding: 'UTF-16',
   rewrite: '원본 그대로 못 씀',
+};
+
+/** As in lazer's editor. */
+export const FIELD: Record<Change['field'], string> = {
+  name: 'Difficulty Name',
+  hp: 'HP',
+  od: 'OD',
+  keys: 'Keys',
+  artist: 'Romanised Artist',
+  artistUnicode: 'Artist',
+  title: 'Romanised Title',
+  titleUnicode: 'Title',
+  creator: 'Creator',
+  source: 'Source',
+  tags: 'Tags',
+  preview: 'Preview',
+};
+
+export const PROBLEM: Record<Problem | 'not-a-time', string> = {
+  empty: '이름 없음',
+  taken: '이미 있는 이름',
+  'not-romanised': 'ASCII만',
+  range: '범위 밖',
+  'too-long': '너무 김',
+  'not-a-time': '시각 아님',
 };

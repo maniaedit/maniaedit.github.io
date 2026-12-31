@@ -3,10 +3,13 @@
  * answer, or be declined. Nothing is called exported before the save has resolved.
  */
 import { EXPORT, SAVE } from '../data/config';
-import { TEXT } from '../data/text.ko';
-import { $, el } from '../view/dom';
+import { FIELD, TEXT } from '../data/text.ko';
+import { $, el, guardDoubleTap } from '../view/dom';
+import { oneDigit } from '../view/fields';
+import { previewText } from './forms';
 import { log } from './log';
 import { exportName } from './notes';
+import type { Change, SongValues } from './settings';
 import type { Song } from './song';
 
 interface Downloads {
@@ -19,6 +22,31 @@ declare global {
 }
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? '');
+
+const shown = ({ field }: Change, v: string | number): string =>
+  field === 'keys' ? `${v}K` : field === 'preview' ? previewText(v as number) || TEXT.none : typeof v === 'number' ? oneDigit(v) : v || TEXT.none;
+
+/** "OD 8.0 → 8.5". Of the tags, only those that came or went. */
+function changeLine(c: Change, mixed: boolean): HTMLElement {
+  const line = el('div', 'change');
+  line.append(el('i', '', FIELD[c.field]));
+  if (c.field === 'tags' && !mixed) {
+    const [from, to] = [c.from, c.to].map(t => String(t).split(' ').filter(Boolean)) as [string[], string[]];
+    const gone = from.filter(t => !to.includes(t));
+    const come = to.filter(t => !from.includes(t));
+    if (gone.length + come.length) {
+      const words = el('span');
+      if (come.length) words.append(el('b', 'plus', `+ ${come.join(' ')}`));
+      if (gone.length) words.append(el('b', 'minus', `− ${gone.join(' ')}`));
+      line.append(words);
+      return line;
+    }
+  }
+  const values = el('span');
+  values.append(el('s', '', mixed ? TEXT.mixed : shown(c, c.from)), ' → ', el('b', '', shown(c, c.to)));
+  line.append(values);
+  return line;
+}
 
 export class ExportCard {
   private downloads: Downloads | null = null;
@@ -37,7 +65,7 @@ export class ExportCard {
   constructor(private readonly exported: () => void) {
     $('sheetClose').textContent = TEXT.close;
     $('sheetClose').addEventListener('click', () => this.close());
-    document.querySelector('.shade')!.addEventListener('click', () => this.close());
+    $('sheet').querySelector('.shade')!.addEventListener('click', () => this.close());
     // a real click: the host and the share sheet accept nothing less
     $('sheetSave').addEventListener('click', () => void this.save());
     void this.ask();
@@ -77,16 +105,9 @@ export class ExportCard {
       this.saves++;
     }
     const turn = ++this.turn;
-    const list = $('sheetList');
-    list.replaceChildren();
-    const changes = song.summary();
-    for (const c of changes) {
-      const row = el('div', 'diff');
-      row.append(el('b', '', c.name || '—'), el('span', 'plus', `+${c.added}`), el('span', 'minus', `−${c.removed}`));
-      list.append(row);
-    }
-    if (!changes.length) list.append(el('div', 'diff none', TEXT.unchanged));
-    $('sheetFacts').textContent = this.facts(song, changes.length > 0).join('\n');
+    $('sheetList').replaceChildren(...this.changes(song));
+    $('sheetList').scrollTop = 0;
+    $('sheetFacts').textContent = this.facts(song).join('\n');
     $('sheet').classList.add('on');
     this.say(this.busy ? TEXT.saving : TEXT.preparing);
     this.show();
@@ -112,15 +133,38 @@ export class ExportCard {
   close(): void {
     this.turn++;
     $('sheet').classList.remove('on');
+    guardDoubleTap();
+  }
+
+  /** Everything the new file has that the opened one has not. */
+  private changes(song: Song): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    const block = (name: string, marks: HTMLElement[], changes: readonly Change[], mixed: (c: Change) => boolean = () => false): void => {
+      const head = el('div', 'diff');
+      head.append(el('b', '', name), ...marks);
+      out.push(head, ...changes.map(c => changeLine(c, mixed(c))));
+    };
+    const info = song.info.changes();
+    if (info.length) block(TEXT.info, [], info, c => song.info.get(c.field as keyof SongValues).mixed);
+    for (const c of song.summary()) {
+      const marks = c.made
+        ? [el('em', '', TEXT.isNew), el('span', '', `${c.notes.toLocaleString('en-US')} ${TEXT.notes}`)]
+        : c.added || c.removed ? [el('span', 'plus', `+${c.added}`), el('span', 'minus', `−${c.removed}`)] : [];
+      // all that a new one has is new
+      block(c.name || '—', marks, c.made ? [] : c.changes);
+    }
+    return out.length ? out : [el('div', 'diff none', TEXT.unchanged)];
   }
 
   /** What osu!lazer will make of the file. It asks the first .osu for the ID of the set. */
-  private facts(song: Song, edited: boolean): string[] {
+  private facts(song: Song): string[] {
     const { difficulties, renamed, clashes } = song.set;
     const out: string[] = [];
     if (clashes.length) out.push(`${TEXT.clash} ${clashes[0]!.split('/').pop()}`);
-    else if (edited) out.push((difficulties[0]?.doc?.info.beatmapSetId ?? 0) > 0 ? TEXT.replaces : TEXT.another);
+    else if (song.changed) out.push((difficulties[0]?.doc?.info.beatmapSetId ?? 0) > 0 ? TEXT.replaces : TEXT.another);
     if (difficulties.some(d => d.doc && !d.audio)) out.push(TEXT.noAudio);
+    if (song.info.changes().length && song.leftAlone.length) out.push(`${TEXT.leftAlone} ${song.leftAlone.length}`);
+    if (song.losesStoryboard) out.push(TEXT.noStoryboard);
     if (renamed.size) out.push(`${TEXT.repaired} ${renamed.size}`);
     return out;
   }

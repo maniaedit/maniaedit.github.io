@@ -152,6 +152,7 @@ export class Gestures {
     const v = this.v;
     const s = p.stretch;
     const tick = p.tick!;
+    if (p.lane >= v.lanes) return { type: 'none', lane: p.lane, tick }; // it went while the finger was down
     if (s) {
       if (v.occupant(s.lane, s.start) || v.blocked(s.lane, s.start) || !v.canSpan(s.lane, s.start, s.rows)) {
         return { type: 'none', lane: s.lane, tick: s.start };

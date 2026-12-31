@@ -7,7 +7,7 @@ const red = (time: number, beatLength: number, line = 0): TimingPoint => ({ time
 let id = 0;
 const note = (col: number, time: number, end: number | null = null): Note => ({ id: id++, col, time, end, line: null });
 function make(notes: Note[], points = [red(0, 400)], fixed: { col: number; time: number; end: number | null }[] = []): EditView {
-  const v = new EditView(new ChartDoc({ notes, points }), new SnapGrid(points), 7, 400, 0, 20_000, fixed);
+  const v = new EditView(new ChartDoc({ keys: 7, notes, points }), new SnapGrid(points), 400, 0, 20_000, fixed);
   v.resize(384, 514);
   return v;
 }
@@ -23,6 +23,20 @@ describe('EditView', () => {
       expect(v.yOf(400)).toBe(y);
       expect(v.rowPx(v.snap(0))).toBeCloseTo(176 / div);
     }
+  });
+
+  it('of several changed places none is shown when one is in sight, else the nearest', () => {
+    const v = make([]);
+    v.jump(10_000);
+    const at = (): number => v.line;
+    const t0 = at();
+    v.revealOne([]);
+    v.revealOne([100, 10_050, 19_000]);
+    expect(at()).toBe(t0);
+    v.revealOne([100, 14_000, 19_000]);
+    expect(at()).toBeGreaterThan(t0);
+    expect(v.yOf(14_000, v.line)).toBeGreaterThanOrEqual(0);
+    expect(v.yOf(14_000, v.line)).toBeLessThanOrEqual(514);
   });
 
   it('zoomed out, only rows that are drawn can be written', () => {
