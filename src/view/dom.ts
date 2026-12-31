@@ -1,0 +1,58 @@
+/** Small helpers for the page's elements. */
+export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+export function el(tag: string, cls = '', text = ''): HTMLElement {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+export const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+
+/** When the finger really touched (performance clock), not when the page got round to it. */
+export function eventTime(e: Event): number {
+  const n = performance.now();
+  return e.timeStamp > 0 && e.timeStamp <= n && n - e.timeStamp < 5000 ? e.timeStamp : n;
+}
+
+/**
+ * A button that acts when the finger lands, for the thumbs that tap fast (UNDO, snap, PLAY). The keyboard works too.
+ * With `repeat`, it goes on while it is held. `act` is told when and where (x on the page) it was pressed, and whether
+ * this is a repeat.
+ */
+export function press(b: HTMLElement, act: (at: number, x: number, again: boolean) => void, repeat?: { afterMs: number; everyMs: number }): void {
+  let id: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let x = NaN;
+  const again = (ms: number): void => {
+    timer = setTimeout(() => {
+      if (!b.offsetParent) return; // the screen changed under the finger
+      act(performance.now(), x, true);
+      again(repeat!.everyMs);
+    }, ms);
+  };
+  const stop = (e: PointerEvent): void => {
+    if (e.pointerId !== id) return;
+    id = null;
+    clearTimeout(timer);
+    b.classList.remove('down');
+  };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (id !== null || (b as HTMLButtonElement).disabled) return;
+    id = e.pointerId;
+    try {
+      b.setPointerCapture(id);
+    } catch { /* the finger is already gone */ }
+    b.classList.add('down');
+    x = e.clientX;
+    act(eventTime(e), x, false);
+    if (repeat) again(repeat.afterMs);
+  });
+  b.addEventListener('pointerup', stop);
+  b.addEventListener('pointercancel', stop);
+  b.addEventListener('click', e => {
+    if (e.detail === 0) act(eventTime(e), NaN, false); // Enter or Space
+  });
+}

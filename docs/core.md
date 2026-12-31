@@ -1,0 +1,121 @@
+# Core: files, zip, timing (for whoever changes src/core)
+
+[files]
+The project skeleton and the .osu and .osz core are done here. Typecheck and build pass, and 228 tests pass in about 6 s (this includes the other agent's time/ tests). The first version was written from memory of lazer. It has since been compared with osu!lazer 2026.1204.0 itself, run without a window; see the end of each part.
+
+## Project
+- `npm test`, `npm run typecheck`, `npm run build` (single file, `dist/index.html`). `npm run typecheck` also runs `tsconfig.core.json`, which checks `src/core` without DOM types.
+- `index.html` (title "7K") and `src/main.ts` are empty placeholders for the screens.
+- `src/core/types.ts` is exactly as asked. `src/core/numbers.ts` is the one number table (mine: `OSU`, `ZIP`; the time agent added its own sections there).
+- `src/core/testing/fixtures.ts` builds made-up charts and zips. No real maps.
+
+## API: `src/core/osu`
+- **`parseOsu(bytes) → OsuDoc`** gives:
+  - `chart`: notes sorted by time, points in file order
+  - `info`: title, artist, creator, difficulty, IDs, audio, background, previewTime
+  - `issues`: `{kind: slider | spinner | mixed-object | unreadable-object | unreadable-timing, line, text, time, col, end}`; sliders and spinners have the column, start and end lazer gives them
+  - `readOnly`: empty means editable; otherwise `refused | not-mania | not-7k | fractional-time | old-version | encoding | rewrite`
+  - `original`: the bytes as given
+- **`writeOsu(doc, notes) → bytes`**
+  - Untouched notes return the same `original` array.
+  - Otherwise only affected lines change. The result is parsed again and compared before it is returned, and `OsuWriteError` is thrown on any difference.
+  - A note keeps its `line`; new or copied notes have `line: null`.
+  - On 8,000 notes, parsing takes about 20 ms and writing about 30 ms on this machine.
+- **`setFields(bytes, [{section, key, value}])`** is the only function that changes metadata or IDs, and only when called.
+- Also exported: `isUntouched`, `sameNote`, `byTime`, `columnOfX`, `xOfColumn`.
+
+## API: `src/core/zip`
+- **`openOsz(bytes) → OszSet`** works for .osz and .olz. Each difficulty has `{entry, doc, error, audio, background}`. One damaged .osu does not block the others.
+- **`exportOsz(set, Map<entry.index, osuBytes>)`** returns the original bytes if nothing changed. Exception: names destroyed by lazer's "For compatibility" export (`renamed`) are always put right.
+- Also exported: `findFile`, `readZip`, `readEntry`, `writeZip(archive | null, replace, add)`. Added files need ASCII names.
+- **`ZipError.code`** is one of `not-zip | corrupt | zip64 | encrypted | multi-disk | bad-path | too-big | bomb | method | bad-data`.
+
+## For the screens agent
+- **Undo:** use `ChartDoc` from `src/core/time/history.ts`, then `writeOsu(doc, chartDoc.notes.sorted)`. A 40-seed random test covers this pair. I left no second editor in the product; the simple one in `testing/` is for tests only.
+- **Timing changes are not written.** `writeOsu` ignores `ChartDoc.setPoints`, so keep imported timing read-only. Creating a new v14 difficulty is not built either.
+- **The screen must prevent** two notes on the same column and time, and zero-length long notes. The core writes both as given.
+- **Pasted notes** get the default hitsound, because `Note` has no hitsound field. Moving, mirroring or resizing a note keeps its own hitsounds.
+- **Limits** are in the `ZIP` table: archive 512 MiB, one file 384 MiB, 1 GiB unpacked.
+
+## What is tested
+- **Unchanged files stay byte-identical:** versions 3, 4, 5, 14 and 128 with CRLF, LF or CR, with and without BOM and final newline; plus mixed endings, invalid bytes, unknown sections and comments.
+- **Edits:** one edit changes one line. Hitsounds, new-combo bits, trailing comments and non-UTF-8 bytes are kept, and unsorted files are not sorted.
+- **Reading rules:** type bits, hold ends, default timing fields, the 24 ms shift, columns, and every read-only reason except `rewrite`, which no input I tried triggers. The check inside `writeOsu` has its own test.
+- **Random editing:** 200 random charts of 25 edits each with undo and redo. Undoing everything returns the original bytes.
+- **Zip:** descriptors, UTF-8 flag, Unicode name field, Shift-JIS (including a backslash as second byte), every refusal, and 3,000 randomly damaged archives. Packed bytes and name bytes of untouched files are preserved.
+- **Other programs:** python `zipfile` (plain and streamed), `zip` and `unzip -t`. All were present and ran.
+
+## Compared with lazer (measured)
+- `src/core/testing/lazer-cases.ts` holds made-up files, `lazer-answers.ts` what lazer made of them, `src/app/lazer.test.ts` compares.
+- About 9,200 other files, made up or used in place, were compared outside of this folder: notes, columns, long note ends, timing, SV, sliders with a written length and spinners are the same.
+- Known differences: a slider whose line has no length and which is a curve gets an estimated end; times beyond 24 days.
+- Lazer reads names without the UTF-8 flag as Shift-JIS. It refuses a set with two names that differ only in letter case, ignores .osu files in sub-folders, and ignores .zip.
+- A set with a BeatmapSetID above 0 replaces the installed one with that ID; with 0 or less it is added beside it.
+- Not measured: whether the file reaches lazer from the phone's download folder.
+
+[time]
+STATUS: `src/core/time/` is done.
+- 76 Vitest tests pass in about 1.3 s. Both tsconfigs type-check. The code has no DOM and no Web Audio.
+- I broke 13 rules on purpose to check the tests. 12 were caught. The 13th (a red line after the last note counts for nothing) was not, so I strengthened that test. I did not re-run the break against it.
+- Cost on this machine with 20,000 notes and 20,000 points: load 8 ms, scroll rebuild 7 ms, one edit 0.02 ms, visible range plus notes 0.004 ms per frame. Not measured on a phone.
+- I changed one file outside `time/`: I appended the sections GRID, SCROLL, CLOCK and HISTORY to `src/core/numbers.ts`, because its header invites this. If someone overwrites that file, those sections must stay.
+
+## Compared with lazer (measured)
+2,000 made-up maps, 800,000 positions, and measure lines, common beats and drawn notes, against lazer's own drawables: none is 1 px off. What that taught, where memory was wrong:
+1. A line that changes neither SV nor kiai from what is in force at its time is dropped while reading, among the lines read so far. It matters where lines are out of order, and before the first point.
+2. The first SV point also rules what is before it; the first red line rules the beat before it only for sliders.
+3. The most common beat never leaves the range of the red lines.
+4. A chart without any timing point runs at SliderMultiplier.
+5. Without a red line the play view has no measure lines. A red line before the start leaves out its first line from there on.
+6. A timing line above `Mode: 3` has no SV.
+7. A note's bottom edge is on the judgement line when it is due; the tail of a long note is one note high above its end.
+8. Default scroll speed 8.0, in steps of 0.1.
+Not copied: the 2.3 % longer time range of the Argon and Triangles skins (this app is like Classic), and the fade of measure lines below the judgement line.
+
+**Placing a note.** Alone in its row it gets floor(tick), as before; lazer itself does this but for about 0.13 % of 1/3, 1/6 and 1/12 places, where floating point puts it 1 ms off. If a head or an end is in the row already, the new one takes its time (`EditView.timesFor`), unless that one is more than 2 ms from the tick (`GRID.chordMs`).
+
+## API (import from `src/core/time`)
+**`SnapGrid(points)`**
+- `ticks(from, to, div)`, `nearest(time, div)`, `step(tick, ±rows)`, `sectionAt`, `tick(section, n, div)`
+- `rowAt(time, div)` and `rowOf(tick)` give `{tick, from, to}`. Rows leave no gaps, so an off-grid note is always in exactly one row.
+- `measures(from, to)` and `playMeasures(firstHead, lastTime, omitFirst?)`
+- `snapOf(time)` gives the coarsest snap a time sits on, or null.
+- A `Tick` has `exact` (ms, for drawing and metronome), `time` (integer, for the note), `role` and `measure`. Colour is `tickColor(role)`.
+
+**`ScrollModel(points, lastTime, pointless)`** (positions are in "ms at speed 1")
+- `positionAt`, `timeAt`, `speedAt`, `visibleRange(now, ahead, behind)`, `commonBeatLength`
+- Pixels from the judgement line = (position(t) − position(now)) / `scrollTimeRange(speed)` × length.
+- `ScrollCache.get(doc.points, doc.notes.lastTime())` rebuilds only when an edit changes scrolling.
+
+**`NoteIndex`**
+- `visible(from, to)` (includes long notes that only pass through), `headsIn(col, row)`, `inColumn`, `nextHead(col, after)`, `headTimes(from, to)`, `lastTime()`, `sorted`, `get(id)`
+
+**`SongClock`** (every call takes the audio time in seconds)
+- `play` returns the audio time at which the sound is due.
+- `pause` stops where the picture is. `seek`, `setRate`, `setVisualOffset(ms)` (positive = the picture waits).
+- `songTime` is the sound; `viewTime` is the picture and never goes back.
+- `audioTimeOf(songMs)`, `fileStart(fileOffsetMs)` → `{when, from}`
+
+**`AudioTimeSmoother.update(audioSec, frameMs)`** evens out a stepping audio clock. Call `reset()` after play, seek or resume.
+
+**`TickScheduler`**
+- `next(clock, audioSec, timesIn)` gives each sound of the next 0.2 s exactly once.
+- After play, seek or a rate change, cancel the sounds already handed over and call `restart(clock, audioSec)`.
+
+**`ChartDoc(chart)`** (undo and redo)
+- `begin()` returns a gesture: `add`, `remove(id)`, `replace(id, change)`, `setPoints`, then `commit()` or `cancel()`.
+- `edit(g => …)` groups several edits as one step. `undo()`, `redo()`, `canUndo`, `canRedo`, `revision` (for autosave), `notes`, `points`.
+- A gesture with no net effect makes no undo step.
+- Two thumbs may have gestures open together. An edit on a note the other thumb holds returns false.
+- `undo()` returns null while a gesture is open.
+
+**`retimeNote(note, oldGrid, newGrid)`** moves a note to the same tick after a BPM or offset change.
+
+**`effectivePoints`, `svOf`, `mostCommonBeatLength`, `lastNoteTime`** are also exported.
+
+## FOR THE INTEGRATOR
+- **Existing notes:** find a note with `headsIn(col, grid.rowAt(t, div))`, never by equal time. The strict floor can differ by 1 ms from other tools: at 180 BPM written as 333.333333333333, beat 3 is 999, not 1000.
+- **Same place, same ms:** n/div is reduced before computing, so a place in the music gets the same ms on every snap.
+- **Overlaps:** `ChartDoc` does not block overlapping notes. Check `inColumn` or `nextHead` first.
+- **Omitted measure lines:** pass the `line` numbers of red lines with effects bit 3 as `omitFirst`.
+- **My own choices, in `numbers.ts`:** on grid = under 1 ms; rows thinned below 4 ms apart; tick sounds more than 20 ms late are skipped; play lead 50 ms; 2000 undo steps.

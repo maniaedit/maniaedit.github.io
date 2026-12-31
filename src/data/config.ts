@@ -1,0 +1,193 @@
+/**
+ * The one table of numbers of the screens. Units are in the names or comments: px are CSS px.
+ * The numbers of the core (file limits, SV limits, clock) are in src/core/numbers.ts.
+ */
+import type { Divisor } from '../core/time';
+
+export const EDIT = {
+  /** px per beat (of the most common BPM), independent of the snap */
+  zoom: { start: 176, min: 44, max: 1056 },
+  snap: 4 as Divisor,
+  snaps: [2, 3, 4, 6, 8, 12, 16] as Divisor[],
+  /** where the anchor line rests, px above the chart's bottom edge */
+  nowFromBottom: 78,
+  /** thumbs land this much too low; the row is read this far above the touch */
+  touchFixPx: 5,
+
+  // --- tap or scroll ---
+  slopPx: 10, // vertical travel beyond this starts a scroll at once ...
+  confirmPx: 16, // ... which is only a real scroll once the finger has gone this far
+  confirmMs: 350, // ... or has been down this long; lifted before both, it was a smeared tap
+  restMs: 100, // a scrolling finger that moved less than restPx lately is resting: it no longer blocks the other thumb
+  restPx: 4,
+  keepMs: 200, // another finger younger and stiller than this survives a confirmed scroll ...
+  keepPx: 10,
+  keepMaxMs: 400, // ... if it also lifts within this time
+  laneMovePx: 10, // the lane is fixed at touch-down; leaving it needs this much travel ...
+  laneInsidePx: 8, // ... and this much depth
+  slideDyPx: 20, // a finger that slid sideways: this much vertical travel is a scroll
+  slideLanes: 1.2, // further than this many lanes writes nothing
+  flingStopPx: 20, // a fling with less than this left to travel does not swallow a tap
+  flingMinPx: 30, // a shorter scroll never flings
+  missMs: 400, // how long the grey mark stays where a touch was swallowed
+  dropDelMs: 600, // a finger resting on a note / on an empty cell this long lets go
+  dropMs: 1500,
+  fadeMs: 250,
+
+  // --- pinch ---
+  pinchPx: 20, // two fingers whose distance changed by more than this are a pinch
+  pinchTogetherMs: 250, // landed this close together, one of them may stand still; else both must move beyond slopPx
+  pinchEaseMs: 80, // the first px, which went by before the pinch was sure, are caught up with in this time
+
+  // --- long note: press, wait, drag up ---
+  ringFromMs: 120,
+  holdWaitMs: 200,
+  settlePx: 4, // a thumb still settling sideways starts the wait again with every so many px
+  dragRowHyst: 0.6, // the end moves when the finger is this far (in rows) from it
+  edge: { px: 30, dwellMs: 250, stepMs: 400, easeMs: 90, undoMs: 100, backPx: 6 }, // finger in the top edge: one row per step
+
+  noteH: 14, // height of a note bar; less where rows are lower than noteH + noteGap
+  noteGap: 2,
+  noteMinH: 5,
+  notePadX: 3,
+  /** no new note this close (ms) to another one in its lane, however far the chart is zoomed in */
+  minGapMs: 8,
+  echoAbovePx: 44,
+  chipSidePx: 56,
+  /** grid lines closer together than this are left out, the finest first */
+  minLinePx: 8,
+  minBandPx: 12,
+  /** labels of BPM and SV changes closer than this are left out */
+  minLabelPx: 13,
+  /** scrollable beats after the last note when the song's length is not known */
+  tailBeats: 16,
+
+  inertia: { tau: 0.2, settleTau: 0.09, minFlingSpeed: 150, maxSpeed: 6000, sampleMs: 100, stillMs: 80, tailPx: 60 },
+  vibrate: { edit: 8, grow: 16 },
+} as const;
+
+export const PLAY = {
+  /** as in lazer: 1 to 40 by 0.1, 8 at first; held down it goes from one whole number to the next */
+  speed: { start: 8, min: 1, max: 40, step: 0.1, repeatMs: 110, repeatAfterMs: 400 },
+  /** earphones: how long the picture waits for the sound, ms */
+  offset: { min: -300, max: 300, step: 5 },
+  /** judgement line, px above the bottom of the picture */
+  hitFromBottom: 72,
+  noteH: 16,
+  notePadX: 2,
+  receptorH: 16,
+  /** the flash of a hit, the smaller one of a release, and the light in the lane, ms */
+  hitMs: 170,
+  releaseMs: 110,
+  laneMs: 130,
+  /** height of the lane light, share of the lane */
+  beam: 0.42,
+  /** the song ends this long after its last sound or note */
+  endMs: 700,
+  tickTimerMs: 50,
+  /** playing starts this much before the line, so a note on it still sounds */
+  startEarlyMs: 2,
+  /** After the buttons changed places, a press this soon and this near is the second one of a double tap: it does nothing. */
+  guardMs: 400,
+  guardPx: 56,
+  /** the audio clock has to run within this time, else the song plays without sound */
+  startWaitMs: 1200,
+  /** the sound is looked at for this long to see whether it is really there */
+  listenMs: 2500,
+  listenPeak: 0.0005,
+  songGain: 0.7,
+  tick: { freq: 1900, ms: 22, gain: 0.55 },
+} as const;
+
+/** The strip for jumping. Nothing starts within edgePx of the screen's sides: that is Android's back gesture. */
+export const STRIP = {
+  height: 44, edgePx: 32, barTop: 8, barBottom: 8, bucketPx: 3,
+  /** the lowest px do nothing: a thumb that aims at the top row of the chart lands there now and then */
+  inertPx: 10,
+} as const;
+
+export const SAVE = {
+  /** an edit is written this long after it, or at most maxMs after the first unwritten one */
+  quietMs: 350,
+  maxMs: 850,
+  /** opened files kept on the phone; those with edits stay, however many there are */
+  keep: 4,
+  dbName: 'chart7-file-trial',
+  dbVersion: 1,
+  format: 1,
+  prefsKey: 'chart7-file-trial',
+  /** the spare copy written while the page is being closed */
+  spareKey: 'chart7-file-trial-spare',
+  /** no answer from the storage for this long: not saved */
+  openWaitMs: 8000,
+} as const;
+
+export const EXPORT = {
+  suffix: '-edit',
+  /** the host may take a minute to say whether files can be saved */
+  waitMs: 75_000,
+  /** a save without an answer for this long no longer blocks the next one */
+  hungMs: 90_000,
+  maxNameChars: 120,
+  /** the bytes of a download stay in memory this long: the browser does not say when it has them */
+  linkMs: 60_000,
+} as const;
+
+export const LOG = { maxErrors: 8, maxFrames: 1200, slowFrameMs: 25 } as const;
+
+/** The built-in practice song: everything in it is computed. */
+export const DEMO = {
+  sampleRate: 22_050,
+  leadMs: 1000,
+  bpm: [150, 180],
+  /** beats at the first and at the second BPM */
+  beats: [64, 40],
+  tailMs: 1200,
+} as const;
+
+export const SOUND = {
+  touch: { f: 1500, ms: 12, type: 'sine', gain: 0.04 },
+  add: { f: 880, ms: 45, type: 'triangle', gain: 0.16 },
+  del: { f: 330, f2: 200, ms: 70, type: 'square', gain: 0.06 },
+  step: { f: 2100, ms: 10, type: 'square', gain: 0.03 },
+  grow: { f: 1320, ms: 60, type: 'sine', gain: 0.14 },
+  err: { f: 170, ms: 110, type: 'sine', gain: 0.1 },
+} as const satisfies Record<string, { f: number; f2?: number; ms: number; type: OscillatorType; gain: number }>;
+
+export type SoundName = keyof typeof SOUND;
+
+export const COLOR = {
+  bg: '#0d0f14',
+  laneOdd: 'rgba(255,255,255,0.022)',
+  laneEdge: 'rgba(255,255,255,0.08)',
+  rowBand: 'rgba(255,255,255,0.03)',
+  measure: 'rgba(255,255,255,0.62)',
+  beat: 'rgba(255,255,255,0.34)',
+  /** added to a snap colour for its grid lines */
+  lineAlpha: '55',
+  number: 'rgba(255,255,255,0.45)',
+  outside: 'rgba(0,0,0,0.45)',
+  anchor: 'rgba(111,140,255,0.55)',
+  anchorLine: 'rgba(111,140,255,0.22)',
+  rowLit: 'rgba(245,197,66,0.20)',
+  rowLong: 'rgba(95,224,255,0.24)',
+  laneLit: 'rgba(245,197,66,0.07)',
+  badge: '#ffd23f',
+  badgeText: '#14161c',
+  long: '#5fe0ff',
+  grey: '#555c6e',
+  red: '#ff5252',
+  bpm: '#ff7a7a',
+  sv: '#63d18c',
+  stripBar: '#5a6786',
+  stripLit: '#a9b8dc',
+  stripView: 'rgba(77,141,255,0.30)',
+  stripLine: '#dfe7ff',
+  /** play view: outer, inner and middle lanes */
+  lanes: ['#eef1f7', '#6aa8ff', '#ffc857'],
+  receptor: 'rgba(255,255,255,0.20)',
+  judge: 'rgba(255,255,255,0.55)',
+  playMeasure: 'rgba(255,255,255,0.20)',
+} as const;
+
+export const FONT = 'system-ui, -apple-system, "Noto Sans KR", sans-serif';

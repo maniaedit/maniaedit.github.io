@@ -1,0 +1,11 @@
+# lazer 와 견주는 도구
+
+앱이 읽고 쓰고 그리는 결과를 진짜 osu!lazer 부품(NuGet `ppy.osu.Game`, `ppy.osu.Game.Rulesets.Mania` 2026.1204.0)의 결과와 숫자로 견준다. 평소의 자동 시험(`npm test`)에는 들어 있지 않다. 규칙을 고칠 때 다시 돌린다.
+
+- `scroll/` 스크롤 위치, 마디선, 노트가 그려지는 자리, 에디터가 놓는 시각
+- `files/` .osu 읽기, 고친 파일을 lazer 가 다시 읽은 결과, 앱을 껐다 켠 뒤의 결과
+- `import/` 내보낸 .osz 를 lazer 의 가져오기로 넣은 결과
+
+쓰려면 dotnet 10 SDK 가 있어야 한다(`apt-get install dotnet-sdk-10.0`). 임시 폴더에서 쓰던 것을 그대로 옮긴 것이라 경로는 손봐야 할 수 있다. `.ts` 는 `node_modules/.bin/rolldown 파일.ts --platform node --format esm -o 결과.mjs` 로 묶어 node 로 돌린다. lazer 의 시험 맵은 남의 것이므로 이 저장소에 넣지 않고, 필요하면 `ppy/osu` 를 따로 내려받아 그 자리에서 읽는다.
+
+lazer 가 새로 나오면 `.csproj` 의 버전을 올려 다시 돌린다.

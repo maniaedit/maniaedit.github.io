@@ -1,0 +1,65 @@
+/** One screen of facts about this visit, to be copied. No titles, names or file names in it. */
+import { TEXT } from '../data/text.ko';
+import { $ } from '../view/dom';
+import { envLine, type FrameStats, log } from './log';
+import type { Song } from './song';
+import type { Work } from './work';
+
+const START = new Date().toISOString().slice(0, 16);
+const frames = (s: FrameStats): string => {
+  const f = s.summary();
+  return f.frames ? `${f.frames} · draw ${f.costMid}/${f.cost95}/${f.costMax} ms · gap ${f.gapMid}/${f.gap95} ms · slow ${f.slow}` : '-';
+};
+
+export function reportText(song: Song | null, work: Work, storage: string): string {
+  work.collect();
+  const t = work.totals;
+  const out = [`7K file trial · ${START}`, envLine()];
+  if (song) {
+    out.push(`file ${(song.bytes.length / 1048576).toFixed(1)} MB · open ${log.openMs} ms · ${song.set.zip.entries.length} entries`);
+    song.set.difficulties.slice(0, 12).forEach((d, i) => {
+      const { doc } = d;
+      if (!doc) {
+        out.push(` ${i + 1}: ${d.error}`);
+        return;
+      }
+      const c = doc.chart;
+      const crs = doc.source.includes(13) ? 'crlf' : 'lf';
+      out.push(
+        ` ${i + 1}: v${c.version} ${doc.bodyStart ? 'bom ' : ''}${crs} m${c.mode} ${c.keys}K · notes ${c.notes.length} · red ${c.points.filter(p => p.uninherited).length} green ${c.points.filter(p => !p.uninherited).length}` +
+          `${doc.issues.length ? ` · issues ${doc.issues.length}` : ''}${doc.readOnly.length ? ` · ${doc.readOnly.join(' ')}` : ''}`,
+      );
+    });
+    if (song.set.difficulties.length > 12) out.push(` +${song.set.difficulties.length - 12}`);
+  } else out.push(`file - ${log.openError}`);
+  const d = log.decode;
+  out.push(d ? `decode ${d.ok ? 'ok' : 'FAILED'} ${d.type} ${(d.bytes / 1048576).toFixed(1)} MB · ${d.ms} ms · ${d.seconds} s · ${d.rate} Hz` : 'decode -');
+  const a = log.audio;
+  out.push(a ? `audio ${a.state} · start ${a.startMs} ms · peak ${a.peak.toFixed(3)} · latency ${a.output}+${a.base} ms` : 'audio -');
+  out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · plays ${log.plays} · seeks ${log.seeks}`);
+  out.push(`edits +${t.added} (LN ${t.long}) -${t.deleted} · undo ${t.undos} redo ${t.redos} · touches ${t.touches}`);
+  out.push(`scroll ${t.scrolls} · pinch ${t.pinches} · smear ${t.smears} · kept ${t.keptTaps} · refused ${t.refused}`);
+  out.push(`storage ${storage} · writes ${log.save.ok} ok ${log.save.failed} failed · max ${log.save.ms} ms (build ${log.save.buildMs})`);
+  out.push(`downloads ${log.downloads} · export ${log.export}`);
+  out.push(...(log.errors.length ? ['errors', ...log.errors.map(e => ` ${e}`)] : ['errors 0']));
+  return out.join('\n');
+}
+
+/** Tries both ways to copy, claims nothing, and leaves the text selected so it can be copied by hand. */
+export function copyReport(): void {
+  const box = $<HTMLTextAreaElement>('reportText');
+  const face = $('reportCopy');
+  const text = box.value;
+  try {
+    // A frame that forbids it would only write an error to the console.
+    const policy = (document as { featurePolicy?: { allowsFeature(name: string): boolean } }).featurePolicy;
+    if (!policy || policy.allowsFeature('clipboard-write')) navigator.clipboard?.writeText(text).catch(() => {});
+  } catch { /* refused */ }
+  try {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(0, text.length);
+    document.execCommand('copy');
+  } catch { /* the text stays selected */ }
+  face.textContent = TEXT.copyTried;
+  setTimeout(() => (face.textContent = TEXT.copy), 2500);
+}
