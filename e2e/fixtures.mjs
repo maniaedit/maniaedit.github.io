@@ -1,13 +1,15 @@
 // Made-up files for the browser tests. Built from the core itself through vite; sounds are computed (ffmpeg only packs them).
 import { createServer } from 'vite';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomFillSync } from 'node:crypto';
 import path from 'node:path';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
-export const TMP = path.join(ROOT, 'e2e', '.tmp');
+/** of this process alone, so that the scripts can run at the same time */
+export const TMP = path.join(ROOT, 'e2e', '.tmp', String(process.pid));
 mkdirSync(TMP, { recursive: true });
+process.on('exit', () => rmSync(TMP, { recursive: true, force: true }));
 
 let server;
 export async function core() {

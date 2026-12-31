@@ -42,7 +42,7 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
   out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · plays ${log.plays} · seeks ${log.seeks}`);
   out.push(`edits +${t.added} (LN ${t.long}) -${t.deleted} · undo ${t.undos} redo ${t.redos} · touches ${t.touches}`);
   out.push(`scroll ${t.scrolls} · pinch ${t.pinches} · smear ${t.smears} · kept ${t.keptTaps} · refused ${t.refused}`);
-  out.push(`storage ${storage} · writes ${log.save.ok} ok ${log.save.failed} failed · max ${log.save.ms} ms (build ${log.save.buildMs})`);
+  out.push(`storage ${storage} · writes ${log.save.ok} ok ${log.save.failed} failed · max ${log.save.ms} ms (build ${log.save.buildMs}) · stays ${log.persisted}`);
   out.push(`downloads ${log.downloads} · export ${log.export}`);
   out.push(...(log.errors.length ? ['errors', ...log.errors.map(e => ` ${e}`)] : ['errors 0']));
   return out.join('\n');

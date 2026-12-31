@@ -14,3 +14,4 @@ Phone web app for one mapper: open a .osz, play it with SV, edit notes (4K to 10
 - `src/app/lazer.test.ts` compares with what osu!lazer really made of made-up files (`src/core/testing/lazer-*.ts`)
 - `docs/` decisions and the touch model; test files are made up (`src/core/testing/`), never real maps
 - `npm install`, `npm run dev`, `npm test`, `npm run typecheck`, `npm run build` (one file: `dist/index.html`)
+- **The public page** https://maniaedit.github.io/ is `index.html` in the root of `main`, served as it is by GitHub Pages. It is a finished build: never edit it by hand. `npm run release` builds, tests and copies it there; then `npm run e2e:site` tries that very file over http. The page changes only when `index.html` is committed and pushed, about a minute later. The source of the page is `app.html`

@@ -72,6 +72,18 @@ const dropSpare = (): void => {
   } catch { /* no storage here */ }
 };
 
+/** Asks the browser not to clear this storage when space runs short. It may say no; the answer is in the report. */
+function askToStay(): void {
+  if (log.persisted !== '-') return;
+  log.persisted = 'asked';
+  const say = (answer: string) => (): void => void (log.persisted = answer);
+  try {
+    navigator.storage.persist().then(yes => say(yes ? 'yes' : 'no')(), say('failed'));
+  } catch {
+    log.persisted = 'none'; // not offered here
+  }
+}
+
 const done = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -235,6 +247,7 @@ export class Store {
       });
       await finished(t);
       if (!this.works) this.set(true);
+      askToStay();
       return true;
     } catch (e) {
       log.error('keep', e);

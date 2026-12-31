@@ -5,7 +5,7 @@ The project skeleton and the .osu and .osz core are done here. Typecheck and bui
 
 ## Project
 - `npm test`, `npm run typecheck`, `npm run build` (single file, `dist/index.html`). `npm run typecheck` also runs `tsconfig.core.json`, which checks `src/core` without DOM types.
-- `index.html` holds the screens, `src/main.ts` starts `src/app/app.ts`.
+- `app.html` holds the screens (`index.html` is the finished page for GitHub Pages), `src/main.ts` starts `src/app/app.ts`.
 - `src/core/types.ts` is exactly as asked. `src/core/numbers.ts` is the one number table (mine: `OSU`, `ZIP`; the time agent added its own sections there).
 - `src/core/testing/fixtures.ts` builds made-up charts and zips. No real maps.
 

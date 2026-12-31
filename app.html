@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>7키 파일 시험판</title>
+    <meta name="claude:search" content="휴대폰에서 마니아 채보 파일(.osz)을 열어 SV까지 반영해 재생하고, 4키부터 10키까지 노트를 고친 뒤 다시 .osz로 내보내는 시험 페이지입니다. 두 엄지로 칸을 눌러 노트를 넣고 두 손가락으로 간격을 조절합니다. 키 수, HP, OD, 난이도 이름, 곡 정보, 미리 듣기 시각을 바꾸고 새 난이도를 만들 수 있습니다. 파일이 없어도 연습곡으로 해 볼 수 있습니다." />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no" />
+  </head>
+  <body>
+    <div id="app">
+      <section id="home" class="screen on">
+        <div class="lanes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="homeMain">
+          <p id="homeNote" role="status"></p>
+          <div id="kept"></div>
+        </div>
+        <div class="foot">
+          <button type="button" class="big second" id="demo"></button>
+          <label class="big first" id="pick"><input type="file" id="file" /><span></span></label>
+          <div class="under"><span class="warn" data-unkept></span><button type="button" class="plain" data-report></button></div>
+        </div>
+      </section>
+
+      <section id="list" class="screen">
+        <header class="bar"><button type="button" class="icon" id="listBack" aria-label="뒤로"></button><h1 id="fileName"></h1><button type="button" class="word" id="listExport"></button></header>
+        <div id="charts" class="scroll"></div>
+        <div class="foot"><div class="row main"><button type="button" id="toInfo"></button><button type="button" id="toMake"></button></div><div class="under"><span class="warn" data-unkept></span><button type="button" class="plain" data-report></button></div></div>
+      </section>
+
+      <section id="setup" class="screen form">
+        <header class="bar"><button type="button" class="icon" id="setupBack"></button><h1 id="setupHead"></h1><span class="warn" data-unkept></span></header>
+        <div id="setupFields" class="scroll"></div>
+        <div class="foot"><div class="row main"><button type="button" id="setupRemove" class="bad"></button><button type="button" id="setupCopy"></button><button type="button" id="setupOpen" class="go"></button></div></div>
+      </section>
+
+      <section id="info" class="screen form">
+        <header class="bar"><button type="button" class="icon" id="infoBack"></button><h1 id="infoHead"></h1><span class="warn" data-unkept></span></header>
+        <div id="infoFields" class="scroll"></div>
+      </section>
+
+      <section id="make" class="screen form">
+        <header class="bar"><button type="button" class="icon" id="makeBack"></button><h1 id="makeHead"></h1><span class="warn" data-unkept></span></header>
+        <div id="makeFields" class="scroll"></div>
+        <div class="foot"><div class="row main"><button type="button" id="makeGo" class="go"></button></div></div>
+      </section>
+
+      <section id="work" class="screen">
+        <header class="bar edit">
+          <button type="button" class="icon" id="workBack"></button>
+          <div id="where"><b></b><span></span></div>
+          <button type="button" class="word small" data-report></button>
+          <button type="button" class="word" id="workExport"></button>
+        </header>
+        <div id="badges"><b id="playPos" class="playing"></b><span class="lock edit" id="lock"></span><span class="warn" data-unkept></span><span class="mute" id="mute"></span></div>
+        <canvas id="strip"></canvas>
+        <div id="stage">
+          <canvas id="cv"></canvas>
+          <div id="offsetRow" class="playing"><button type="button" data-step="-1">−</button><div id="slider"><i></i><u></u><s></s><b></b></div><button type="button" data-step="1">+</button></div>
+        </div>
+        <footer class="edit">
+          <div class="row chips" id="chips"></div>
+          <div class="row main"><button type="button" id="undo"></button><button type="button" id="redo"></button><button type="button" id="play" class="go"></button></div>
+        </footer>
+        <footer class="playing">
+          <div class="row set">
+            <button type="button" id="tick"></button>
+            <div class="stepper"><button type="button" id="slower">−</button><span id="speed"></span><button type="button" id="faster">+</button></div>
+            <button type="button" id="offset"></button>
+          </div>
+          <div class="row main"><button type="button" id="stopBack"></button><button type="button" id="stopHere" class="go"></button></div>
+        </footer>
+        <div class="inset"></div>
+      </section>
+
+      <div id="sheet" class="over">
+        <div class="shade"></div>
+        <div class="card">
+          <div id="sheetList"></div>
+          <p id="sheetName"></p>
+          <p id="sheetFacts"></p>
+          <p id="sheetState" role="status"></p>
+          <div class="row main"><button type="button" id="sheetClose"></button><button type="button" id="sheetSave" class="go"></button></div>
+        </div>
+      </div>
+
+      <div id="ask" class="over" role="dialog" aria-labelledby="askText">
+        <div class="shade"></div>
+        <div class="card">
+          <p id="askText"></p>
+          <p id="askMore"></p>
+          <div class="row main"><button type="button" id="askNo"></button><button type="button" id="askYes" class="bad"></button></div>
+        </div>
+      </div>
+
+      <section id="report" class="screen">
+        <textarea id="reportText" readonly spellcheck="false"></textarea>
+        <div class="foot"><div class="row main"><button type="button" id="reportClose"></button><button type="button" id="reportCopy" class="go"></button></div></div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
