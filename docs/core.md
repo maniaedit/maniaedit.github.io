@@ -70,7 +70,31 @@ The project skeleton and the .osu and .osz core are done here. Typecheck and bui
 - For the list: `song.nameOf`, `keys`, `notesOf` (all notes of now), `isMania`, `sharesName`. The screens are in `src/app/forms.ts`; their fields (`src/view/fields.ts`) know no song, only a source with `get / set / reset`.
 - `parseClock(text)` in `src/app/notes.ts` reads a typed time. An empty chart opens at its first red line.
 - `song.difficulties` has the made ones too, `song.set.difficulties` only those of the file.
-- Records on the phone are format 2; `upgraded()` in `store.ts` brings format 1 up to it. `by` and `on` tell two pages with one record apart (`keyFor()`).
+- Records on the phone are format 3; `upgraded()` in `store.ts` brings formats 1 and 2 up to it. `by` and `on` tell two pages with one record apart (`keyFor()`).
+
+## Names and picture of a song (`src/app/song.ts`, `src/app/pictures.ts`, `src/app/store.ts`)
+- `song.heading → {title, artist, creator}`: with the changes of the song info; TitleUnicode, else Title, else the name of the file; `artist` and `creator` may be ''.
+- `app.pictures` holds the backgrounds of the open song. App opens it with the song; decoding starts after the list is on the screen.
+  - `show(canvas, index?)` puts the picture of a difficulty on a canvas, without `index` the first of the set that can be shown. `canvas.dataset.picture` is the answer: missing = not known yet, `here`, or `none` = the screen shows its own. What was on the canvas stays until then, the last call for a canvas counts, and the same picture is not decoded again. Pictures are decoded one at a time, and not at all when a later call has come meanwhile, so it may be called while a finger flips through difficulties. The canvas is the middle of the picture, at most square and 2 megapixels, for `object-fit: cover`. Use a few lasting canvases: another song empties them (`dataset.picture` is gone too), so show again when its list opens.
+  - `small → Promise<string | null>`: a JPEG of 640 x 360 or less as a data URL, for a row.
+- For the first screen without opening files: `store.list()` has `title` and `artist` ('' = a record of an earlier build that was not opened since: show `name`), `store.pictures() → Map<key, data URL>`. No entry = no picture, or not made yet. The practice song never has one.
+- A picture that is missing, broken or over the limits (`PICTURE` in `config.ts`) is no error and only shows in the report as `picture -`.
+- **Which file:** 49 kinds of background lines and files, imported into lazer: the same file is taken (`background.test.ts`). Lazer reads JPEG, PNG, WebP, GIF, BMP and TGA whatever the name says, shows what is there of a JPEG or WebP that was cut off, and looks neither at Exif rotation nor at colour profiles. Here TGA and cut-off files count as no picture; the Exif note is taken out before decoding, because browsers would turn the picture.
+- **Kept:** the small picture lies in the object store `files` under `picture/<key>`, written once by `store.complete()`; the record that every edit writes has only the names. `complete()` also gives older records their names when the song is opened, without touching what they say about edits. Pictures whose record is gone are swept up with the next opened file. The spare copy has no picture.
+- **Other builds:** the database is still version 1. A build does not list records of a later format and leaves them and their files alone; if it still has the same song open, its edits go to the record it began with, or beside it as with any two pages. Builds up to format 2 have a spare copy under a key of its own, so neither overwrites the other's. Tried with the build of format 2 on one storage. So going back to a build of format 2 hides the songs opened since, but loses none.
+
+## Star rating (`src/core/stars/`, no DOM)
+- `song.stars(index) → number | null` is the rating lazer gives the difficulty **as it would be exported now**. null: other modes, and files that lazer or this app cannot open. View-only mania charts and 1 to 18 keys have one; 0 and 1 notes give 0.
+- It is kept per chart and computed again only after an edit of its notes or key count (or of HP and OD where there are spinners, whose lanes hang on them). A list may ask on every drawing. Cost with 7K on this machine, without what is kept: 2,000 notes 1.4 ms, 5,000 notes 3.5 ms, 10,000 notes 8 ms, the first time up to 17 ms. Not measured on a phone. While a finger is moving a note, ask after the gesture.
+- `starText(stars)`: two decimals, rounded **down** (6.999 is 6.99). `starColour(stars) → {background, text}`: lazer's spectrum, mixed as light, taken at the rating rounded to the **nearest** hundredth; text on it is black at 75 % below 6.5, yellow from 6.5, a spectrum of its own from 9.
+- Below that: `starRating(notes, keys)` with notes in the order of their lines, and `exportedNotes(doc, notes)`, which gives them in the order `writeOsu` would: a note that kept its time kept its line, moved and new ones stand behind all others of the same time. This matters: lazer sorts by time with an unstable sort, and a chord with crossing long notes is worth more or less by its order. The order in `chart.notes` is another one.
+- Sliders count as long notes, spinners as a note or a long note in the lane drawn for them, an end before its start as length 0.
+
+**Compared with lazer** (2026.1204.0, calculator version 20241007, `tools/lazer/stars/`): lazer's own 30 mania test maps, 4,800 files made up here (chords, walls, jacks, 1K to 18K, mixed-up lines, more than 10,000 notes, pauses of hours, fractions, old versions, sliders, spinners), 5,067 difficulties edited, copied and exported by the app, and 14,132 of `files/`.
+- Every rating is the same double when `Math.pow` and `Math.exp` answer as .NET's do. With those of the JS engine 83 % are the same double and the rest are off by at most 1e-15 of the rating; text and colour were the same every time. lazer's own last digit hangs on the C library of its system in the same way, so there is no single right one.
+- Different: curves without a written length, as said above (91 of the 14,132); and a second note at 5e-324 ms or the like, on which lazer's calculator fails.
+- The old sort was compared by itself too, also with lists that drive it into its heapsort. A chart hardly can: its notes come sorted by time.
+- After an update of lazer: compare `Version` in `ManiaDifficultyCalculator.cs`, run the tool again.
 
 [time]
 STATUS: `src/core/time/` is done.

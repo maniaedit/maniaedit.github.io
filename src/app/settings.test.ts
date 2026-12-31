@@ -22,7 +22,7 @@ const files = (bytes: Uint8Array): Record<string, string> =>
 const docs = (bytes: Uint8Array): OsuDoc[] => openOsz(bytes).difficulties.map(d => d.doc!);
 /** as if the page was closed and the record read back, also from the spare copy */
 const reopen = (song: Song): Song => {
-  const record: Kept = { format: SAVE.format, key: 'k', name: song.name, size: 1, openedAt: 1, editedAt: 2, added: 0, removed: 0, at: null, ...song.keep() };
+  const record: Kept = { format: SAVE.format, key: 'k', name: song.name, title: '', artist: '', size: 1, openedAt: 1, editedAt: 2, added: 0, removed: 0, at: null, ...song.keep() };
   return new Song(song.name, song.bytes, 'k', unpackSpare(packSpare(structuredClone(record)))!);
 };
 

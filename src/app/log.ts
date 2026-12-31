@@ -38,6 +38,8 @@ export const log = {
   openError: '',
   file: null as { bytes: number; charts: number; editable: number } | null,
   decode: null as { type: string; bytes: number; ms: number; ok: boolean; seconds: number; rate: number } | null,
+  /** the background of the song: its kind and size, and how long both sizes took; '-' = none that can be shown */
+  picture: '-',
   /** of the last PLAY. `awakeMs`: how long the audio clock had been running when it was pressed, 0 = asleep; `coldMs`: waited for
       it to settle; `output` / `later`: the latency reported at the start and a second after it */
   audio: null as { state: string; startMs: number; awakeMs: number; coldMs: number; peak: number; output: number; later: number | null; base: number } | null,

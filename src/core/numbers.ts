@@ -122,3 +122,39 @@ export const HISTORY = {
   /** undo steps kept */
   maxSteps: 2000,
 } as const;
+
+/** Star rating (src/core/stars/). All of it is lazer's: another number here is another rating. */
+export const STARS = {
+  multiplier: 0.018,
+  /** the hardest moment of every section counts, each one less than the next harder one */
+  sectionMs: 400,
+  sectionWeight: 0.9,
+  /** share of the strain that is left after a second: of one lane, and of all together */
+  laneDecay: 0.125,
+  allDecay: 0.3,
+  laneStrain: 2,
+  allStrain: 1,
+  /** notes within another long note */
+  heldFactor: 1.25,
+  /** times this close, in ms, are the same */
+  sameMs: 1,
+  /** an end that crosses another long note counts more, half of it when the nearest other end is this far away */
+  releaseMs: 30,
+  releaseSlope: 0.27,
+  /** the old .NET sort gives up halving after this many rounds */
+  sortDepth: 32,
+} as const;
+
+/** Colours of a star rating: the rating a colour stands at, and between two of them a blend. */
+export const STAR_COLORS = {
+  spectrum: [
+    [0.1, '#aaaaaa'], [0.1, '#4290fb'], [1.25, '#4fc0ff'], [2, '#4fffd5'], [2.5, '#7cff4f'], [3.3, '#f6f05c'], [4.2, '#ff8068'],
+    [4.9, '#ff4e6f'], [5.8, '#c645b8'], [6.7, '#6563de'], [7.7, '#18158e'], [9, '#000000'], [10, '#000000'],
+  ],
+  /** what is written on it: dark, from `lightFrom` on this yellow, from `blendFrom` on a spectrum of its own */
+  dark: 'rgba(0, 0, 0, 0.75)',
+  lightFrom: 6.5,
+  light: '#ffd966',
+  blendFrom: 9,
+  textSpectrum: [[9, '#f6f05c'], [9.9, '#ff8068'], [10.6, '#ff4e6f'], [11.5, '#c645b8'], [12.4, '#6563de']],
+} as const;

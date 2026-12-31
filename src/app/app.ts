@@ -12,6 +12,7 @@ import { Forms } from './forms';
 import { Keeper } from './keeper';
 import { log } from './log';
 import { bpmRange, clockText } from './notes';
+import { Pictures } from './pictures';
 import { copyReport, reportText } from './report';
 import { Song } from './song';
 import { SoundPanel } from './sound-panel';
@@ -35,6 +36,7 @@ export class App {
     return bytes.length === k.size ? bytes : null;
   });
   readonly keeper = new Keeper(this.store, () => this.showKeeping());
+  readonly pictures = new Pictures();
   readonly work = new Work({
     edited: () => this.keeper.edited(),
     back: () => {
@@ -184,6 +186,7 @@ export class App {
       if (!song.set.difficulties.length) throw Object.assign(new Error(), { code: 'no-charts' });
       this.song = song;
       this.keeper.open(song, old, keepNow);
+      void this.pictures.open(song).then(small => this.keeper.describe(song, small));
       this.note('');
       this.showList();
       const only = song.difficulties;

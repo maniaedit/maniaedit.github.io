@@ -7,6 +7,7 @@ export default defineConfig({
   base: './',
   plugins: [viteSingleFile(), { name: 'as-index', closeBundle: () => renameSync('dist/app.html', 'dist/index.html') }],
   server: { open: '/app.html' },
-  build: { target: 'es2022', rollupOptions: { input: 'app.html' } },
+  // legal comments stay in the page: the licences of others ask for it
+  build: { target: 'es2022', rollupOptions: { input: 'app.html', output: { comments: { legal: true } } } },
   test: { include: ['src/**/*.test.ts'], testTimeout: 30_000, maxWorkers: 4 },
 });

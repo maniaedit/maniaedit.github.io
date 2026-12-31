@@ -38,6 +38,7 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
   } else out.push(`file - ${log.openError}`);
   const d = log.decode;
   out.push(d ? `decode ${d.ok ? 'ok' : 'FAILED'} ${d.type} ${(d.bytes / 1048576).toFixed(1)} MB · ${d.ms} ms · ${d.seconds} s · ${d.rate} Hz` : 'decode -');
+  out.push(`picture ${log.picture}`);
   const a = log.audio;
   out.push(a ? `audio ${a.state} · start ${a.startMs} ms · peak ${a.peak.toFixed(3)} · latency ${a.output} later ${a.later ?? '-'} buffer ${a.base} ms` : 'audio -');
   if (a) out.push(`output ${a.awakeMs ? `awake for ${(a.awakeMs / 1000).toFixed(1)} s` : 'ASLEEP'} at PLAY · settled in ${a.coldMs} ms`);

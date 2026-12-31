@@ -3,6 +3,7 @@ import type { OsuDoc } from '../core/osu';
 import { blankOsu, canSetFields, isUntouched, parseOsu, setFields, writeOsu } from '../core/osu';
 import { renderNotes } from '../core/osu/render';
 import { OSU } from '../core/numbers';
+import { exportedNotes, starRating } from '../core/stars';
 import type { Note } from '../core/types';
 import { ChartDoc, NoteIndex, ScrollCache, SnapGrid } from '../core/time';
 import { type Difficulty, exportOsz, fileNameOf, findFile, findStoryboard, nameKey, nameOf, openOsz, type OszSet, readEntry, storyboardNameOf } from '../core/zip';
@@ -165,6 +166,7 @@ export class Song {
   readonly info: Settings<SongValues>;
   private readonly own = new Map<number, Settings<ChartValues>>();
   private readonly made = new Map<number, Uint8Array>();
+  private readonly rated = new WeakMap<OsuDoc, { state: string; stars: number | null }>();
   private edits = 0;
   private lastOpened: number | null = null;
   private keptPlace: KeptSong['place'];
@@ -185,6 +187,16 @@ export class Song {
       if (diff?.doc) this.charts.set(c.index, this.newChart(diff, c));
     }
     this.keptPlace = kept.place && this.find(kept.place.index) ? kept.place : null;
+  }
+
+  /** What the song is called on the screens, with the changes made here: as written in its own language, else romanised, else as the file. */
+  get heading(): { title: string; artist: string; creator: string } {
+    const now = (field: 'title' | 'titleUnicode' | 'artist' | 'artistUnicode' | 'creator'): string => this.info.get(field).value;
+    return {
+      title: now('titleUnicode') || now('title') || this.name.replace(/\.(osz|olz)$/i, ''),
+      artist: now('artistUnicode') || now('artist'),
+      creator: now('creator'),
+    };
   }
 
   /** Of every difficulty that the info of the song goes into, new ones too: one made from a file that is left alone may say other things. */
@@ -293,6 +305,26 @@ export class Song {
   /** All notes a difficulty has now. */
   notesOf(index: number): readonly Note[] {
     return this.charts.get(index)?.chart.notes.sorted ?? this.docOf(index).chart.notes;
+  }
+
+  /**
+   * The star rating lazer gives a difficulty as it would be exported now; null for other modes and what lazer, or this
+   * app, cannot open. Computed again only after an edit of that chart, so a list may ask on every drawing.
+   */
+  stars(index: number): number | null {
+    const doc = this.find(index)?.doc;
+    if (!doc) return null;
+    const chart = this.charts.get(index)?.chart;
+    // HP and OD draw the lots for the lanes of spinners; nothing else but notes and key count matters
+    const { hp, od } = (doc.issues.some(i => i.kind === 'spinner') && this.own.get(index)?.values) || {};
+    const state = [chart?.revision ?? 0, hp, od].join();
+    const known = this.rated.get(doc);
+    if (known?.state === state) return known.stars;
+    const now = hp === undefined && od === undefined ? doc : { ...doc, issues: parseOsu(setFields(doc.original, fieldsFor(doc, { hp, od }))).issues };
+    const notes = exportedNotes(now, this.notesOf(index));
+    const stars = notes && starRating(notes, this.keys(index).value);
+    this.rated.set(doc, { state, stars });
+    return stars;
   }
 
   // ---- key count ----

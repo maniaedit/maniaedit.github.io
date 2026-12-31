@@ -163,14 +163,28 @@ export const SAVE = {
   keep: 4,
   dbName: 'chart7-file-trial',
   dbVersion: 1,
-  format: 2,
+  format: 3,
   /** index of the first difficulty made here: above that of any file of an archive */
   madeFrom: 100_000,
   prefsKey: 'chart7-file-trial',
-  /** the spare copy written while the page is being closed */
-  spareKey: 'chart7-file-trial-spare',
+  /** the spare copy written while the page is being closed. Builds up to format 2 use the old key and cannot read a newer one. */
+  spareKey: 'chart7-file-trial-spare-3',
+  oldSpareKey: 'chart7-file-trial-spare',
   /** no answer from the storage for this long: not saved */
   openWaitMs: 8000,
+} as const;
+
+/** The background picture of a song. A picture is cut to the widest and narrowest shape that is needed, around its middle, and never enlarged. */
+export const PICTURE = {
+  /** what is not even decoded: 8K is 33 megapixels, and one pixel takes four bytes */
+  maxBytes: 32 * 1024 * 1024,
+  maxSide: 16_384,
+  maxPixels: 40_000_000,
+  /** behind a screen: a phone held upright shows less than the middle square */
+  large: { minRatio: 0.4, maxRatio: 1, pixels: 2_000_000 },
+  /** of a row on the first screen, kept with the song */
+  small: { minRatio: 1, maxRatio: 16 / 9, pixels: 640 * 360 },
+  quality: 0.8,
 } as const;
 
 export const EXPORT = {

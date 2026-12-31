@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SAVE } from '../data/config';
 import { keyFor, type Kept, packSpare, toDrop, unpackSpare, upgraded } from './store';
 
-const nothing = { settings: [], info: {}, made: [], place: null };
+const nothing = { title: 'Name', artist: 'Someone', settings: [], info: {}, made: [], place: null };
 
 describe('making room', () => {
   const k = (key: string, openedAt: number, edited: boolean) =>
@@ -52,11 +52,15 @@ describe('spare copy', () => {
     expect(unpackSpare(packSpare(k))).toEqual(k);
   });
   it('of an earlier build is brought up to this one, of a later one left alone', () => {
-    const { settings: _, info: _i, made: _m, place: _p, ...old } = { ...kept, format: 1, charts: [{ index: 1, bytes: Uint8Array.of(1, 200), lines: [5] }] };
-    const text = JSON.stringify({ ...old, charts: [{ index: 1, bytes: 'Acg=', lines: [5] }] });
-    const now = { ...old, ...nothing, format: SAVE.format, place: old.at };
-    expect(unpackSpare(text)).toEqual(now);
-    expect(upgraded(old as unknown as Kept)).toEqual(now);
+    const { title: _t, artist: _a, ...two } = { ...kept, format: 2, info: { tags: 'x' }, charts: [{ index: 1, bytes: Uint8Array.of(1, 200), lines: [5] }] };
+    const { settings: _, info: _i, made: _m, place: _p, ...one } = { ...two, format: 1 };
+    const spare = (k: object): string => JSON.stringify({ ...k, charts: [{ index: 1, bytes: 'Acg=', lines: [5] }] });
+    const now = { ...two, format: SAVE.format, title: '', artist: '' };
+    expect(unpackSpare(spare(two))).toEqual(now);
+    expect(upgraded(two as unknown as Kept)).toEqual(now);
+    const first = { ...now, info: {}, place: one.at };
+    expect(unpackSpare(spare(one))).toEqual(first);
+    expect(upgraded(one as unknown as Kept)).toEqual(first);
     expect(upgraded({ ...now, format: SAVE.format + 1 })).toBeNull();
   });
   it('is nothing when there is none or it is damaged', () => {

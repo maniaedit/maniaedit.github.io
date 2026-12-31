@@ -24,6 +24,20 @@ describe('Song', () => {
     expect(song.summary()).toEqual([]);
   });
 
+  it('is called as the settings say now: in its own language, else romanised, else as the file', () => {
+    const song = new Song('my file.osz', osz(), 'k');
+    expect(song.heading).toEqual({ title: '지어낸 곡', artist: '아무개', creator: 'somebody else' });
+    song.info.set('titleUnicode', '새 제목');
+    song.info.set('artistUnicode', '');
+    song.info.set('creator', 'me');
+    expect(song.heading).toEqual({ title: '새 제목', artist: 'Nobody', creator: 'me' });
+    song.info.set('titleUnicode', '');
+    expect(song.heading.title).toBe('Made Up // not a comment');
+    song.info.set('title', '');
+    song.info.set('artist', '');
+    expect(song.heading).toEqual({ title: 'my file', artist: '', creator: 'me' });
+  });
+
   /** what a tap does to an empty cell */
   const put = (chart: ChartDoc, col: number, time: number, end: number | null = null): void =>
     void chart.edit(g => g.add({ col, time, end, line: chart.goneNote(col, time)?.line ?? null }));

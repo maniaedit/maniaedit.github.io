@@ -8,12 +8,15 @@ import type { KeptSong } from './song';
 
 /**
  * Format 1 had notes only: neither `settings`, `info`, `made` nor `place`, and in its first builds no `lines`. Format 2
- * is this. Old records are brought up to it by upgraded() wherever one is read.
+ * had neither `title` nor `artist`. Format 3 is this. Old records are brought up to it by upgraded() wherever one is read.
  */
 export interface Kept extends KeptSong {
   format: number;
   key: string;
   name: string;
+  /** as the song is called now, see Song.heading; '' = a record of an earlier build, until the song is opened again */
+  title: string;
+  artist: string;
   size: number;
   openedAt: number;
   editedAt: number;
@@ -49,7 +52,8 @@ export function packSpare(k: Kept): string {
 /** A record of any build up to this one, as one of this build. Null for one of a later build. */
 export function upgraded(k: Kept): Kept | null {
   if (k.format === SAVE.format) return k;
-  return k.format === 1 ? { ...k, format: SAVE.format, settings: [], info: {}, made: [], place: k.at } : null;
+  if (k.format === 1) return upgraded({ ...k, format: 2, settings: [], info: {}, made: [], place: k.at });
+  return k.format === 2 ? { ...k, format: SAVE.format, title: '', artist: '' } : null;
 }
 /** Whether there is anything in it that the opened file does not have. */
 export const hasEdits = (k: KeptSong): boolean => k.charts.length > 0 || k.settings.length > 0 || k.made.length > 0 || Object.keys(k.info).length > 0;
@@ -66,9 +70,9 @@ export function unpackSpare(s: string | null): Kept | null {
     return null;
   }
 }
-const dropSpare = (): void => {
+const dropSpare = (at: string): void => {
   try {
-    localStorage.removeItem(SAVE.spareKey);
+    localStorage.removeItem(at);
   } catch { /* no storage here */ }
 };
 
@@ -83,6 +87,11 @@ function askToStay(): void {
     log.persisted = 'none'; // not offered here
   }
 }
+
+/** The small picture lies in `files` under a key of its own, so that writing the record does not write it again. */
+const PICTURE_KEY = 'picture/';
+const pictureKey = (key: string): string => PICTURE_KEY + key;
+const pictureKeys = (): IDBKeyRange => IDBKeyRange.bound(PICTURE_KEY, `${PICTURE_KEY}\uffff`);
 
 const done = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -101,6 +110,8 @@ export function toDrop(old: readonly Kept[], keep: number): Kept[] {
   plain.sort((a, b) => Math.max(b.openedAt, b.editedAt) - Math.max(a.openedAt, a.editedAt));
   return plain.slice(Math.max(0, keep - 1 - (old.length - plain.length)));
 }
+
+type Changing = (t: IDBTransaction, guarded: (then: () => void) => () => void) => void;
 
 export class Store {
   /** null = not known yet */
@@ -143,8 +154,9 @@ export class Store {
     if (!db) return [];
     try {
       let all = await this.records(db);
-      const spare = this.spare();
-      if (spare) {
+      for (const at of [SAVE.oldSpareKey, SAVE.spareKey]) {
+        const spare = this.spare(at);
+        if (!spare) continue;
         const old = all.find(k => k.key === spare.key);
         const key = keyFor(spare, old);
         const there = all.find(k => k.key === key);
@@ -152,9 +164,9 @@ export class Store {
         // else it was written after all, or its file is not here
         if ((old || file) && !(there && there.editedAt >= spare.editedAt)) {
           const ok = file ? await this.put(db, spare, file) : (await this.save(spare)) !== null;
-          if (ok) dropSpare();
+          if (ok) dropSpare(at);
           all = ok ? await this.records(db) : all.map(k => (k === there ? spare : k));
-        } else dropSpare();
+        } else dropSpare(at);
       }
       return all.sort((a, b) => Math.max(b.openedAt, b.editedAt) - Math.max(a.openedAt, a.editedAt));
     } catch (e) {
@@ -165,11 +177,24 @@ export class Store {
   private async records(db: IDBDatabase): Promise<Kept[]> {
     return ((await done(db.transaction('sessions').objectStore('sessions').getAll())) as Kept[]).flatMap(k => upgraded(k) ?? []);
   }
-  private spare(): Kept | null {
+  private spare(at: string): Kept | null {
     try {
-      return unpackSpare(localStorage.getItem(SAVE.spareKey));
+      return unpackSpare(localStorage.getItem(at));
     } catch {
       return null;
+    }
+  }
+  /** The small pictures of the first screen by the key of their record, as data URLs. A song without one is not in it. */
+  async pictures(): Promise<Map<string, string>> {
+    const db = await this.opening;
+    if (!db) return new Map();
+    try {
+      const files = db.transaction('files').objectStore('files');
+      const [keys, urls] = await Promise.all([done(files.getAllKeys(pictureKeys())), done(files.getAll(pictureKeys()))]);
+      return new Map(keys.map((k, i) => [String(k).slice(PICTURE_KEY.length), urls[i] as string]));
+    } catch (e) {
+      log.error('pictures', e);
+      return new Map();
     }
   }
   /** Only for the moment the page goes away. Also when the last write failed: this is another storage. */
@@ -201,13 +226,19 @@ export class Store {
     return this.put(db, kept, bytes, toDrop(old, SAVE.keep));
   }
   private put(db: IDBDatabase, kept: Kept, bytes: Uint8Array, drop: readonly Kept[] = []): Promise<boolean> {
-    return this.write(db, t => {
+    return this.write(db, (t, guarded) => {
       for (const k of drop) {
         t.objectStore('files').delete(k.key);
         t.objectStore('sessions').delete(k.key);
       }
       t.objectStore('files').put(new Blob([bytes as Uint8Array<ArrayBuffer>]), kept.key);
       t.objectStore('sessions').put(kept);
+      // pictures of songs that are gone, also of those that an earlier build has dropped
+      const songs = t.objectStore('sessions').getAllKeys();
+      const pictures = t.objectStore('files').getAllKeys(pictureKeys());
+      pictures.onsuccess = guarded(() => {
+        for (const p of pictures.result) if (!songs.result.some(k => pictureKey(String(k)) === p)) t.objectStore('files').delete(p);
+      });
     });
   }
   /**
@@ -229,23 +260,53 @@ export class Store {
         if (key === kept.key) return;
         const file = files.get(kept.key);
         file.onsuccess = guarded(() => void files.put(file.result, key));
+        const picture = files.get(pictureKey(kept.key));
+        picture.onsuccess = guarded(() => void (picture.result && files.put(picture.result, pictureKey(key))));
       });
     });
     return ok ? key : null;
   }
-  /** All of a change or nothing. What it does in answer to a request has to be `guarded`. */
-  private async write(db: IDBDatabase, change: (t: IDBTransaction, guarded: (then: () => void) => () => void) => void): Promise<boolean> {
+  /**
+   * Gives a record what it does not have yet: the names, when an earlier build wrote it, and the picture ('' = none).
+   * It says the same as before about its edits. A failure is only noted: nothing the mapper has made is lost with it.
+   */
+  async complete(key: string, { title, artist }: Pick<Kept, 'title' | 'artist'>, picture: string): Promise<void> {
+    const db = await this.opening;
+    if (!db) return;
     try {
-      const t = db.transaction(['files', 'sessions'], 'readwrite');
-      change(t, then => () => {
-        try {
-          then();
-        } catch (e) {
-          log.error('keep', e);
-          t.abort();
-        }
+      await this.change(db, (t, guarded) => {
+        const files = t.objectStore('files');
+        const sessions = t.objectStore('sessions');
+        const record = sessions.get(key) as IDBRequest<Kept | undefined>;
+        const there = files.getKey(pictureKey(key));
+        there.onsuccess = guarded(() => {
+          const k = record.result && upgraded(record.result);
+          if (!k) return;
+          if (!k.title) sessions.put({ ...k, title, artist });
+          if (picture && there.result === undefined) files.put(picture, pictureKey(key));
+        });
       });
-      await finished(t);
+    } catch (e) {
+      log.error('complete', e);
+    }
+  }
+  /** All of a change or nothing. What it does in answer to a request has to be `guarded`. */
+  private change(db: IDBDatabase, change: Changing): Promise<void> {
+    const t = db.transaction(['files', 'sessions'], 'readwrite');
+    change(t, then => () => {
+      try {
+        then();
+      } catch (e) {
+        log.error('keep', e);
+        t.abort();
+      }
+    });
+    return finished(t);
+  }
+  /** The same for what the mapper has made: whether it worked is on the screens. */
+  private async write(db: IDBDatabase, change: Changing): Promise<boolean> {
+    try {
+      await this.change(db, change);
       if (!this.works) this.set(true);
       askToStay();
       return true;

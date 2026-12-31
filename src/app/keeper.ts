@@ -19,6 +19,8 @@ export class Keeper {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** the file itself on its way to the store or there; null = not yet, or it failed */
   private fileKept: Promise<boolean> | null = null;
+  /** the small picture on its way into the record, '' = there is none; null = not made yet, or handed over */
+  private picture: string | null = null;
   /** false = the latest edits are not on the phone */
   ok = true;
   where: () => Kept['at'] = () => null;
@@ -34,10 +36,12 @@ export class Keeper {
     this.ok = true;
     this.failed = false;
     this.dirtySince = 0;
+    this.picture = null;
     clearTimeout(this.timer);
+    const { title, artist } = song.heading;
     this.kept = old
-      ? { ...old, by: VISIT, on: old.editedAt }
-      : { format: SAVE.format, key: song.key, name: song.name, size: song.bytes.length, openedAt: Date.now(), editedAt: 0, charts: [], settings: [], info: {}, made: [], place: null, added: 0, removed: 0, at: null, by: VISIT, on: 0 };
+      ? { ...old, title, artist, by: VISIT, on: old.editedAt }
+      : { format: SAVE.format, key: song.key, name: song.name, title, artist, size: song.bytes.length, openedAt: Date.now(), editedAt: 0, charts: [], settings: [], info: {}, made: [], place: null, added: 0, removed: 0, at: null, by: VISIT, on: 0 };
     this.keptAs = this.kept.key;
     this.fileKept = old ? Promise.resolve(true) : null;
     if (now) void this.addFile().then(ok => this.result(song, ok));
@@ -58,6 +62,19 @@ export class Keeper {
       this.changed();
     }
     return ok;
+  }
+
+  /** What the first screen shows of a song beside its edits, once its picture is made (null = it has none). Not written again with an edit. */
+  describe(song: Song, picture: string | null): void {
+    if (song !== this.song) return;
+    this.picture = picture ?? '';
+    void this.fileKept?.then(ok => ok && this.complete(song));
+  }
+  private complete(song: Song): void {
+    const { picture } = this;
+    if (song !== this.song || picture === null) return;
+    this.picture = null;
+    void this.store.complete(this.keptAs, song.heading, picture);
   }
 
   /** Whether the open song has edits that the record of this key has not. */
@@ -93,7 +110,8 @@ export class Keeper {
     const t0 = performance.now();
     try {
       const summary = song.summary();
-      Object.assign(kept, song.keep());
+      const { title, artist } = song.heading;
+      Object.assign(kept, song.keep(), { title, artist });
       kept.added = summary.reduce((n, d) => n + d.added, 0);
       kept.removed = summary.reduce((n, d) => n + d.removed, 0);
       kept.editedAt = Date.now();
@@ -113,8 +131,10 @@ export class Keeper {
       this.writing--;
       log.save.ms = Math.max(log.save.ms, Math.round(performance.now() - t0));
       if (song === this.song) {
-        if (key !== null) this.keptAs = key;
-        else this.failed = true;
+        if (key !== null) {
+          this.keptAs = key;
+          this.complete(song);
+        } else this.failed = true;
       }
       return this.result(song, key !== null);
     });
