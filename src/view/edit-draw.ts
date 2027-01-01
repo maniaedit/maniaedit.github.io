@@ -3,9 +3,11 @@ import { tickColor, type Tick } from '../core/time';
 import { COLOR, EDIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import type { Gestures } from './gestures';
+import { type Cells, type Made, spanOf } from './clip';
 import type { EditView } from './edit-view';
 import { type HitLight, laneColor } from './hit-light';
 import type { Look, Paint } from './paint';
+import type { Select } from './select';
 
 /** A BPM or SV change, as text at its time. */
 export interface Mark {
@@ -26,6 +28,15 @@ const looks = (fills: readonly string[], alpha: string): ReadonlyMap<string, Loo
   new Map(COLOR.lanes.map((lane, i) => [lane, { fill: fills[i]!, body: fills[i]! + alpha }]));
 const NOTE = looks(COLOR.lanes, '6b');
 const VIEW = looks(COLOR.lanesView, '5c');
+
+// SELECT
+const PICKED: Look = { stroke: COLOR.select, lw: 2 };
+const SOURCE: Look = { ...PICKED, dash: [6, 4] };
+const GHOST: Look = { stroke: COLOR.select, lw: 1 };
+const GHOST_ALPHA = 0.5;
+const LEFT_OUT: Look = { stroke: COLOR.red, lw: 1.5, dash: [3, 3] };
+const HANDLE: Look = { fill: '#fff', stroke: COLOR.select, lw: 3 };
+const r = EDIT.select.handlePx;
 
 const beatsText = (beats: number): string => String(Math.round(beats * 100) / 100);
 
@@ -97,6 +108,10 @@ export class EditDrawer {
     const high = v.yOf(v.to) - pitch / 2;
     if (high > 0) p.rect(0, 0, W, high, COLOR.outside);
 
+    const select = !light && g.select.on ? g.select : null;
+    if (select?.cells && !select.ghost) this.cells(select.cells, { fill: COLOR.selectFill });
+    if (select?.touched) this.cells(select.touched, { fill: COLOR.selectFill });
+
     light?.beams();
     if (light?.moving) p.hLine(v.lineY, 2, COLOR.judge); // rows pass by: the line has to stand out from them
     else p.hLine(v.lineY, 1, COLOR.anchorLine);
@@ -121,18 +136,14 @@ export class EditDrawer {
       if (plan.type !== 'add') continue;
       p.faded(w.a, () => this.bar(plan.lane, plan.time, plan.end, h, w.long ? STYLE.long : STYLE.add));
     }
+    if (select && this.selection(select, h, now)) moving = true;
     this.drawMarks(h);
     light?.flashes();
 
     // the echo chip above each finger repeats what is hidden under it
     for (const { f, plan, long, a } of writers) {
       ctx.globalAlpha = a;
-      let { x } = f;
-      let y = f.y - EDIT.echoAbovePx;
-      if (y < 14) {
-        x += (f.x > W / 2 ? -1 : 1) * EDIT.chipSidePx; // no room above: beside the finger, toward the middle
-        y = f.y - 10;
-      }
+      const { x, y } = this.above(f);
       const c =
         plan.type === 'del' ? p.pill('×', x, y, COLOR.red, '#fff')
         : plan.type === 'none' ? p.pill('–', x, y, COLOR.grey, '#fff')
@@ -146,6 +157,13 @@ export class EditDrawer {
         if (part < 1) moving = true;
       }
       ctx.globalAlpha = 1;
+    }
+    if (select?.dragging) {
+      const f = [...g.fingers.values()].find(q => q.mode === 'select');
+      if (f) {
+        const { x, y } = this.above(f);
+        p.pill(beatsText(select.beats), x, y, COLOR.select, COLOR.badgeText);
+      }
     }
     // a touch that was swallowed says so
     if (g.miss) {
@@ -164,6 +182,46 @@ export class EditDrawer {
     return moving;
   }
   refusedAt = 0;
+
+  /** Where the chip of a finger goes. */
+  private above(f: { x: number; y: number }): { x: number; y: number } {
+    const y = f.y - EDIT.echoAbovePx;
+    // no room above: beside the finger, toward the middle
+    return y < 14 ? { x: f.x + (f.x > this.p.W / 2 ? -1 : 1) * EDIT.chipSidePx, y: f.y - 10 } : { x: f.x, y };
+  }
+
+  private outline(left: number, right: number, { from, to }: { from: number; to: number }, st: Look): void {
+    const { p, v } = this;
+    // not far beyond the screen: a dashed line takes as long as it is
+    const top = Math.max(-20, v.yOf(to));
+    const low = Math.min(p.H + 20, v.yOf(from));
+    if (low > top) p.box(left * v.laneW, top, (right + 1 - left) * v.laneW, low - top, 0, st);
+  }
+  private cells(c: Cells, st: Look): void {
+    this.outline(c.left, c.right, spanOf(this.v, c), st);
+  }
+  /** What is selected, or what was copied and its ghost. True while something in it is going away. */
+  private selection(s: Select, h: number, now: number): boolean {
+    const { p, v } = this;
+    const { cells, plan, box, left } = s;
+    const bars = (notes: readonly Made[], look: (col: number) => Look): void => {
+      for (const n of notes) if (v.chart.hasLane(n.col) && v.yOf(n.time) > -h && v.yOf(n.end ?? n.time) < p.H + h) this.bar(n.col, n.time, n.end, h, look(n.col));
+    };
+    if (cells) {
+      bars(s.notes, () => PICKED);
+      this.cells(cells, plan ? SOURCE : PICKED);
+    }
+    for (const { x, y } of s.handles) p.box(x - r, y - r, 2 * r, 2 * r, r, HANDLE);
+    if (plan) {
+      p.faded(GHOST_ALPHA, () => bars(plan.add, col => NOTE.get(laneColor(col, v.lanes))!));
+      bars(plan.add, () => GHOST);
+      bars(plan.out, () => LEFT_OUT);
+    }
+    if (box) this.outline(box.left, box.right, box, GHOST);
+    const ms = left ? EDIT.select.leftOutMs - (now - left.t) : 0;
+    if (ms > 0) p.faded(Math.min(1, ms / EDIT.fadeMs), () => bars(left!.notes, () => LEFT_OUT));
+    return ms > 0;
+  }
 
   private beats(a: Tick, b: Tick): number {
     let sum = 0;

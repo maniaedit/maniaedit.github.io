@@ -7,12 +7,14 @@
  *       'rested'   scrolled, then stood still while the other thumb went on; moving again, it scrolls again
  *       'idle'     writes nothing but may still scroll
  *       'pinch'    one of the two fingers that zoom
+ *       'select'   while SELECT is on: the one that selects (select.ts); all others are idle then, and nothing is written
  *       'dead'     called off for good
  */
 import type { Note } from '../core/types';
 import type { Changed, Tick } from '../core/time';
 import { EDIT, type SoundName } from '../data/config';
 import { clamp, type EditView } from './edit-view';
+import { Select } from './select';
 
 export interface Stretch {
   lane: number;
@@ -27,7 +29,7 @@ export interface Stretch {
   stepRows: number;
 }
 
-type Mode = 'pending' | 'scroll' | 'held' | 'rested' | 'idle' | 'pinch' | 'dead';
+type Mode = 'pending' | 'scroll' | 'held' | 'rested' | 'idle' | 'pinch' | 'select' | 'dead';
 type Timer = 'armTimer' | 'ringTimer' | 'confirmTimer' | 'keepTimer' | 'fadeTimer' | 'dropTimer';
 const TIMERS: readonly Timer[] = ['armTimer', 'ringTimer', 'confirmTimer', 'keepTimer', 'fadeTimer', 'dropTimer'];
 
@@ -75,7 +77,7 @@ interface Pair {
   a: Finger;
   b: Finger;
   d0: number;
-  /** `live`: not scrolling for sure yet, and not called off; `drags`: it was already dragging a long note */
+  /** `live`: not scrolling for sure yet, and not called off; `drags`: it was already dragging a long note or a selection */
   at: Map<Finger, { x: number; y: number; live: boolean; drags: boolean }>;
   /** landed at the same moment: one of them may stand still, and until one thing is sure nothing is written */
   together: boolean;
@@ -128,13 +130,19 @@ export class Gestures {
   private pair: Pair | null = null;
   pinch: Pinch | null = null;
   miss: { x: number; y: number; t: number } | null = null;
+  readonly select: Select;
+  /** the last picture of a chart that a selecting finger scrolls at its edge */
+  private edgeAt = 0;
+  private edged = false;
   readonly counts = { touches: 0, added: 0, deleted: 0, long: 0, scrolls: 0, pinches: 0, smears: 0, keptTaps: 0, refused: 0 };
 
   constructor(
     readonly v: EditView,
     readonly writable: boolean,
     private readonly on: GestureEvents,
-  ) {}
+  ) {
+    this.select = new Select(v);
+  }
 
   // ---- lookups ----
   writers(): Finger[] {
@@ -301,12 +309,60 @@ export class Gestures {
   /** Called once per frame, before the view moves. */
   tick(): boolean {
     let busy = false;
-    for (const p of this.fingers.values()) if (this.edgeStep(p)) busy = true;
+    for (const p of this.fingers.values()) if (p.mode === 'select' ? this.selectStep(p) : this.edgeStep(p)) busy = true;
     if (this.pinch && this.pinch.ratio !== 1) {
       this.pinchMove();
       busy = true;
     }
     return busy;
+  }
+
+  // ---- SELECT ----
+  /** One finger selects. A second one beside one that draws moves the chart; two without that move it and zoom. */
+  private startSelect(p: Finger, mute: boolean): void {
+    const { select } = this;
+    const others = [...this.fingers.values()].filter(q => q !== p);
+    const holder = others.find(q => q.mode === 'select');
+    const together = others.some(q => p.t0 - q.t0 <= EDIT.pinchTogetherMs);
+    if (holder && select.dragging && (!together || holder.maxR >= EDIT.confirmPx)) return;
+    if (holder) { // a thumb that grips the phone, or the first one of two
+      select.cancel();
+      this.clear(holder);
+      holder.mode = 'idle';
+    }
+    if (together) return;
+    p.mode = 'select';
+    select.land(p.x, p.y, mute);
+    p.timers.dropTimer = setTimeout(() => {
+      select.rest();
+      this.on.redraw();
+    }, EDIT.dropMs);
+  }
+  /** The corner stays under the finger while the chart moves, and near an edge the chart goes on by itself. True while it does. */
+  private selectStep(p: Finger): boolean {
+    const { select, v } = this;
+    if (!select.dragging) return false;
+    const speed = this.scroller || v.flinging ? 0 : select.edgeSpeed;
+    const t = now();
+    const dt = this.edgeAt ? Math.min(t - this.edgeAt, EDIT.select.edge.lateMs) / 1000 : 0;
+    const to = clamp(v.view + (speed * dt) / v.pxPerMs, v.from, v.to);
+    this.edgeAt = speed ? t : 0;
+    if (speed) {
+      v.view = v.line = to;
+      this.edged = true;
+    }
+    select.follow(p.x, p.y);
+    return speed > 0 ? to < v.to : speed < 0 && to > v.from;
+  }
+  private endSelect(p: Finger, t: number, cancelled: boolean): void {
+    const { select } = this;
+    const smeared = !select.onHandle && t - p.t0 <= EDIT.confirmMs && p.maxR < EDIT.confirmPx;
+    if (select.dragging && !smeared) select.end();
+    else if (cancelled) select.cancel();
+    else select.tap();
+    if (this.edged && !this.scroller && !this.v.flinging) this.v.settle();
+    this.edged = false;
+    this.edgeAt = 0;
   }
 
   // ---- scrolling ----
@@ -427,7 +483,7 @@ export class Gestures {
     const at = new Map(
       [a, b].map(p => {
         const live = p.mode === 'pending' || p.mode === 'idle' || ((p.mode === 'scroll' || p.mode === 'held') && !p.confirmed);
-        return [p, { x: p.x, y: p.y, live, drags: p.stretch !== null }] as const;
+        return [p, { x: p.x, y: p.y, live, drags: p.stretch !== null || (p.mode === 'select' && this.select.dragging) }] as const;
       }),
     );
     const together = Math.abs(a.t0 - b.t0) <= EDIT.pinchTogetherMs && [...at.values()].every(s => s.live && !s.drags);
@@ -441,6 +497,7 @@ export class Gestures {
   private maybePinch(): boolean {
     const q = this.pair;
     if (!q || [q.a, q.b].some(p => p.stretch && (p.stretch.grown || q.at.get(p)!.drags))) return false;
+    if (this.select.dragging && ([...q.at.values()].some(s => s.drags) || !this.select.fresh(EDIT.pinchTogetherMs))) return false;
     const v = this.v;
     const d = Math.hypot(q.a.x - q.b.x, q.a.y - q.b.y);
     const mid = (q.a.y + q.b.y) / 2;
@@ -456,6 +513,7 @@ export class Gestures {
       p.writer = p.armed = false;
       p.stretch = null;
     }
+    this.select.cancel();
     this.scroller = null;
     this.miss = null;
     this.pair = null;
@@ -520,7 +578,8 @@ export class Gestures {
     // A first finger that has only smeared a few px has not scrolled yet: aim is taken where the chart stood before.
     const view = busy && !busy.confirmed ? busy.view0 : v.view;
     const time = v.timeAtY(y - EDIT.touchFixPx, view);
-    if (stopped || v.outside(time) || busy?.confirmed) {
+    if (this.select.on) this.startSelect(p, stopped || v.outside(time));
+    else if (stopped || v.outside(time) || busy?.confirmed) {
       if (this.writable) this.miss = { x, y, t: now() };
     } else if (this.writable) {
       p.writer = true;
@@ -556,6 +615,7 @@ export class Gestures {
         this.startScroll(p, e.t);
       }
     } else if ((p.mode === 'scroll' || p.mode === 'held') && !p.confirmed && p.maxR >= EDIT.confirmPx) this.confirm(p);
+    else if (p.mode === 'select') this.select.move(p.x, p.y, p.maxR);
     if (p.mode === 'scroll') this.scrollMove(p);
     this.on.redraw();
   }
@@ -638,7 +698,8 @@ export class Gestures {
       this.counts.smears++;
     }
     this.fingers.delete(id);
-    if (p.mode === 'scroll') this.letGo(p, cancelled || p.maxDy < EDIT.flingMinPx ? 0 : this.speed(p));
+    if (p.mode === 'select') this.endSelect(p, t, cancelled);
+    else if (p.mode === 'scroll') this.letGo(p, cancelled || p.maxDy < EDIT.flingMinPx ? 0 : this.speed(p));
     else if (p.mode === 'pending' && p.writer && !cancelled) {
       this.settleEdge(p);
       if (p.kept) this.counts.keptTaps++;
@@ -657,11 +718,11 @@ export class Gestures {
     s.rows--;
     this.v.stepBack();
   }
-  /** Is a long note being dragged? Then nothing else may move the chart. */
+  /** Is a long note or a selection being dragged? Then nothing else may move the chart. */
   get dragging(): boolean {
-    return [...this.fingers.values()].some(p => p.stretch !== null && p.mode === 'pending');
+    return this.select.dragging || [...this.fingers.values()].some(p => p.stretch !== null && p.mode === 'pending');
   }
-  /** Drops every finger without writing (another screen, window blur). */
+  /** Drops every finger without writing (another screen, window blur). What one has drawn so far is selected. */
   cancelAll(): void {
     for (const p of this.fingers.values()) this.clear(p);
     if (this.fingers.size || this.v.held) {
@@ -669,6 +730,9 @@ export class Gestures {
       this.v.settle();
     }
     this.fingers.clear();
+    this.select.end();
+    this.edged = false;
+    this.edgeAt = 0;
     this.scroller = null;
     this.pair = null;
     this.pinch = null;

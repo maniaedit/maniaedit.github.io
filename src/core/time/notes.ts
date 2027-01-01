@@ -73,12 +73,15 @@ export class NoteIndex {
   private readonly all = new Lane();
   private readonly cols = new Map<number, Lane>();
   private readonly byId = new Map<number, Note>();
+  /** how many notes stand on a line of the file */
+  private readonly lines = new Map<number, number>();
 
   constructor(notes: readonly Note[]) {
     const perCol = new Map<number, Note[]>();
     for (const n of notes) {
       if (this.byId.has(n.id)) throw new Error(`duplicate note id ${n.id}`);
       this.byId.set(n.id, n);
+      this.count(n, 1);
       const list = perCol.get(n.col);
       if (list) list.push(n);
       else perCol.set(n.col, [n]);
@@ -91,6 +94,13 @@ export class NoteIndex {
     let lane = this.cols.get(col);
     if (!lane) this.cols.set(col, (lane = new Lane()));
     return lane;
+  }
+
+  private count({ line }: Note, by: number): void {
+    if (line !== null) this.lines.set(line, (this.lines.get(line) ?? 0) + by);
+  }
+  hasLine(line: number): boolean {
+    return !!this.lines.get(line);
   }
 
   get size(): number {
@@ -109,6 +119,7 @@ export class NoteIndex {
   add(note: Note): void {
     if (this.byId.has(note.id)) throw new Error(`duplicate note id ${note.id}`);
     this.byId.set(note.id, note);
+    this.count(note, 1);
     this.all.add(note);
     this.lane(note.col).add(note);
   }
@@ -117,6 +128,7 @@ export class NoteIndex {
     const note = this.byId.get(id);
     if (!note) return;
     this.byId.delete(id);
+    this.count(note, -1);
     this.all.remove(note);
     this.lane(note.col).remove(note);
   }

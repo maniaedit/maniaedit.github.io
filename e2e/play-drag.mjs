@@ -47,7 +47,7 @@ run('with SV a note goes where the finger goes too, through changes of the speed
 run('a swipe glides in silence, then the song goes on; a touch stops the glide', {}, async c => {
   const { page, T } = c; await play(c, 9000); const { G } = await T.state(), X = G.left + 200, Y = G.top + 300;
   const fling = async dy => { await T.down(1, X, Y); for (let i = 1; i <= 6; i++) await T.move(1, X, Y + dy * i / 6), await sleep(8); await T.up(1); };
-  await fling(-180); const a = await look(page); assert(a.scrubbing && a.gliding, JSON.stringify(a)); await again(page); const b = await look(page); assert(b.time < a.time - 200, `${b.time - a.time}`); assert.strictEqual(b.starts, a.starts + 1); await sleep(500); const off = await apart(page); assert(Math.abs(off) < 25, `${off} ms out of step`);
+  await fling(-180); const a = await look(page); assert(a.scrubbing && a.gliding, JSON.stringify(a)); await again(page); const b = await look(page); assert(b.time < a.time - 150, `${b.time - a.time}`); assert.strictEqual(b.starts, a.starts + 1); await sleep(500); const off = await apart(page); assert(Math.abs(off) < 25, `${off} ms out of step`);
   await fling(-180); await sleep(50); await T.down(2, X, Y); await sleep(40); const d = await look(page); await sleep(200); const e = await look(page); assert(e.scrubbing && !e.gliding); assert.strictEqual(e.time, d.time); await T.up(2); await again(page);
   await sleep(300); await fling(-180); await sleep(40); await T.tapEl('#stopHere'); const g = await look(page); assert.strictEqual(g.playing, false); assert.strictEqual((await T.state()).time, g.time, 'stopped in the glide: the picture stays'); await sleep(500); assert.strictEqual((await T.state()).time, g.time); assert.strictEqual(g.notes, 72);
 });

@@ -18,6 +18,9 @@ export const TEXT = {
   export: '내보내기',
   undo: 'UNDO',
   redo: 'REDO',
+  select: 'SELECT',
+  /** in the place of the snaps while SELECT is on */
+  tools: { copy: 'COPY', paste: 'PASTE', del: 'DEL', flip: 'FLIP' },
   play: 'PLAY',
   loading: '여는 중',
   noSound: '소리 없음',

@@ -49,11 +49,18 @@ h1, p { margin: 0; }
 .row button:disabled { opacity: .35; }
 .row.main { padding: 4px 4px; gap: 6px; height: 56px; }
 .row.main .go { flex-grow: 1.5; font-size: 14px; }
-/* the rate takes its place from PLAY alone */
-.split { flex: 1.5 1 0; min-width: 0; display: flex; gap: inherit; }
+/* SELECT took its place from the inner ends of UNDO and REDO: a thumb that knows their middles still hits them. */
+#undo { flex-grow: 1.15; }
+#select { flex-grow: .85; min-width: 56px; }
+/* PLAY has the place it had without SELECT; the rate takes its own from PLAY alone */
+.split { flex: 0 0 calc((100% - 16px) * 3 / 7); min-width: 0; display: flex; gap: inherit; }
 .split #rateEdit { flex: 0 0 50px; font-size: 14px; }
 #work:not(.rated) #rateEdit { display: none; }
 .row.chips { height: 48px; padding: 4px 2px 0; }
+/* in the place of the snaps while SELECT is on */
+.row.tools { height: 48px; padding: 4px 4px 0; gap: 6px; }
+#work.select #chips, #work:not(.select) #tools { display: none; }
+#select.on { background: #7a2f4f; border-color: #ff66ab; color: #fff; }
 .chips button { background: none; border: 0; border-radius: 0; padding: 0 2px; overflow: visible; }
 .chips button:active, .chips button.down { background: none; }
 .chips i { display: flex; align-items: center; justify-content: center; height: 100%; border-radius: 9px; border: 2px solid var(--c); color: var(--c); font-style: normal; font-size: 12px; }

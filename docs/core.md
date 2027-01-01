@@ -123,6 +123,7 @@ Not copied: the 2.3 % longer time range of the Argon and Triangles skins (this a
 - `rowAt(time, div)` and `rowOf(tick)` give `{tick, from, to}`. Rows leave no gaps, so an off-grid note is always in exactly one row.
 - `measures(from, to)` and `playMeasures(firstHead, lastTime, omitFirst?)`
 - `snapOf(time)` gives the coarsest snap a time sits on, or null.
+- `beatOf(tick)` and `beatAt(time)` count beats from the first red line on through all the others; `placeOf(beat)` is the way back, `{exact, time}`. A red line within 1/16 beat of a quarter counts as on it, one that is over at once counts for no beats.
 - A `Tick` has `exact` (ms, for drawing and metronome), `time` (integer, for the note), `role` and `measure`. Colour is `tickColor(role)`.
 
 **`ScrollModel(points, lastTime, pointless)`** (positions are in "ms at speed 1")

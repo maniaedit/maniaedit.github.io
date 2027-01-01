@@ -163,8 +163,19 @@ export class EditView {
 
   // ---- what is where ----
   private reach(tick: Tick): number {
+    return Math.max(this.noteH(this.rowPx(tick)) / 2 / this.pxPerMs, this.gapAt(tick));
+  }
+  /** Nearer than this (ms) to a note on this row there is no room for another one in its lane. */
+  gapAt(tick: Tick): number {
     const row = this.grid.rowOf(tick);
-    return Math.max(this.noteH(this.rowPx(tick)) / 2 / this.pxPerMs, Math.min(EDIT.minGapMs, (row.to - row.from) / 2));
+    return Math.min(EDIT.minGapMs, (row.to - row.from) / 2);
+  }
+  /** What lies in a lane between two times, long notes that only pass included. */
+  between(col: number, from: number, to: number): { notes: Note[]; fixed: boolean } {
+    return {
+      notes: this.chart.notes.inColumn(col, from, to),
+      fixed: this.fixed.some(f => f.col === col && f.time <= to && (f.end ?? f.time) >= from),
+    };
   }
   /** The note that takes this cell: its head, its tail or its body lies on the line. */
   occupant(col: number, tick: Tick): Note | null {
@@ -201,25 +212,26 @@ export class EditView {
   }
 
   /**
-   * The time a new note of this lane gets on a tick. Notes that sound together must have one time, and programs do not
-   * agree on how to round: so a head or an end that is already in the row decides, in any lane, the nearest first.
-   * Null when there is none. Only rounding is evened out: one further from the tick than GRID.chordMs is no part of this chord.
+   * The heads and ends in any lane that are part of a chord at this place, the nearest first. Notes that sound together
+   * must have one time, and programs do not agree on how to round: so what is already there decides. Only rounding is
+   * evened out: one further from the place than GRID.chordMs is no part of this chord.
    */
+  chordAt(exact: number, from = -Infinity, to = Infinity): number[] {
+    const off = (t: number): number => Math.abs(t - exact);
+    return [...this.chart.notes.visible(exact - GRID.chordMs, exact + GRID.chordMs), ...this.fixed]
+      .flatMap(n => [n.time, n.end ?? n.time])
+      .filter(t => t >= from && t < to && Number.isInteger(t) && off(t) <= GRID.chordMs)
+      .sort((a, b) => off(a) - off(b) || a - b);
+  }
+  /** The time a new note of this lane gets on a tick from a chord that is there; null when there is none. */
   private chordTime(col: number, tick: Tick, head: number | null): number | null {
     const row = this.grid.rowOf(tick);
-    const off = (t: number): number => Math.abs(t - tick.exact);
-    const near = [...this.chart.notes.visible(row.from, row.to), ...this.fixed]
-      .flatMap(n => [n.time, n.end ?? n.time])
-      .filter(t => t >= row.from && t < row.to && Number.isInteger(t) && off(t) <= GRID.chordMs);
-    const gap = Math.min(EDIT.minGapMs, (row.to - row.from) / 2);
+    const gap = this.gapAt(tick);
     const free = (t: number): boolean => {
-      const from = head ?? t - gap;
-      return (
-        this.chart.notes.inColumn(col, from, t + gap).length === 0 &&
-        !this.fixed.some(f => f.col === col && f.time <= t + gap && (f.end ?? f.time) >= from)
-      );
+      const there = this.between(col, head ?? t - gap, t + gap);
+      return there.notes.length === 0 && !there.fixed;
     };
-    return near.sort((a, b) => off(a) - off(b) || a - b).find(free) ?? null;
+    return this.chordAt(tick.exact, row.from, row.to).find(free) ?? null;
   }
   /** Head and end of a new note; one put back in the place of a note of the file gets the times of that one. */
   timesFor(col: number, start: Tick, end: Tick | null): { time: number; end: number | null } {
@@ -321,7 +333,7 @@ export class EditView {
   reveal(time: number): void {
     if (this.inSight(time)) return;
     const y = this.yOf(time);
-    const inset = Math.min(1.5 * EDIT.zoom.start / 4, this.H / 2);
+    const inset = Math.min(EDIT.insetPx, this.H / 2);
     const want = y < 0 ? inset : this.H - inset;
     this.step = null;
     this.settle(time - (this.lineY - want) / this.pxPerMs);
@@ -330,6 +342,18 @@ export class EditView {
     const half = EDIT.noteH / 2;
     const y = this.yOf(time);
     return y >= -half && y <= this.H + half;
+  }
+  /**
+   * A stretch comes into sight, as much of it as fits above the middle of the chart: what stands before it stays in
+   * sight below. Nothing moves when it is there already.
+   */
+  showSpan(from: number, to: number): void {
+    const low = this.yOf(from);
+    const high = this.yOf(to);
+    const want = Math.min(EDIT.insetPx + low - high, this.H / 2);
+    if (low <= this.H && (high >= 0 || low >= want - 1)) return;
+    this.step = null;
+    this.settle(this.view + (want - low) / this.pxPerMs);
   }
   /** Shows one of several places: none when one is in sight already, else the nearest. */
   revealOne(times: readonly number[]): void {

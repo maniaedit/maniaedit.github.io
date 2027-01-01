@@ -85,6 +85,10 @@ export const GRID = {
   seamMs: 2,
   /** rows closer together than this are thinned out (red lines with absurd BPM) */
   minRowMs: 4,
+  /** every place on any snap is a whole number of these parts of a beat */
+  finest: 48,
+  /** counting beats across a red line: one that misses a quarter of a beat by no more than this stands on it */
+  seamBeats: 1 / 16,
 } as const;
 
 /** Scrolling of the play view (src/core/time/scroll.ts, points.ts). Limits are lazer's. */

@@ -52,6 +52,8 @@ export const EDIT = {
   notePadX: 3,
   /** no new note this close (ms) to another one in its lane, however far the chart is zoomed in */
   minGapMs: 8,
+  /** what a button or UNDO brings into sight comes this far in from the edge */
+  insetPx: 66,
   echoAbovePx: 44,
   chipSidePx: 56,
   /** grid lines closer together than this are left out, the finest first */
@@ -60,6 +62,22 @@ export const EDIT = {
   minLabelPx: 13,
   /** scrollable beats after the last note when the song's length is not known */
   tailBeats: 16,
+
+  // --- SELECT ---
+  select: {
+    /** radius of a handle as it is drawn, and how wide and high it is for a finger; of a rectangle this middle part begins a new one */
+    handlePx: 7,
+    touchPx: 48,
+    middle: 1 / 3,
+    /** the corner goes to the next cell once the finger is this far in it */
+    hystPx: 3,
+    /** a finger that has rested draws after more than so many px within so long, as PLAY.drag */
+    rested: { startPx: 16, withinMs: 600 },
+    /** a finger this close to the top or bottom edge scrolls, by so many px a second: `fast` once it is `deep` px further on, beyond the chart. A page later than `lateMs` does not catch up */
+    edge: { px: 30, deep: 60, slow: 120, fast: 1800, lateMs: 100 },
+    /** what FLIP left out is shown for so long */
+    leftOutMs: 800,
+  },
 
   inertia: { tau: 0.2, settleTau: 0.09, minFlingSpeed: 150, maxSpeed: 6000, sampleMs: 100, stillMs: 80, tailPx: 60 },
   vibrate: { edit: 8, grow: 16 },
@@ -332,6 +350,8 @@ export const COLOR = {
   /** notes by lane: outer, inner and middle lanes; and those of a chart that can only be looked at */
   lanes: ['#ffffff', '#37c9ff', '#ffd336'],
   lanesView: ['#c9ced9', '#329ec6', '#c7a738'],
+  select: '#ff66ab',
+  selectFill: 'rgba(255,102,171,0.16)',
   receptor: 'rgba(255,255,255,0.20)',
   judge: 'rgba(255,255,255,0.55)',
   playMeasure: 'rgba(255,255,255,0.20)',

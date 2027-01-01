@@ -1,9 +1,10 @@
 /** The work screen: EDIT and PLAY share the strip and the canvas. */
-import type { Divisor } from '../core/time';
+import type { Changed, Divisor } from '../core/time';
 import { readEntry } from '../core/zip';
 import { GRID, RATE } from '../core/numbers';
 import { EDIT, FRAMES, PLAY, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
+import type { Clip } from '../view/clip';
 import { $, type Act, BACK, el, eventTime, press as pressAnywhere, pressAndLift, type Repeat } from '../view/dom';
 import { EditDrawer } from '../view/edit-draw';
 import { clamp, type EditView } from '../view/edit-view';
@@ -22,12 +23,20 @@ import { prefs, setPrefs } from './prefs';
 import { warmUp } from './song-sound';
 import type { OpenChart, Song } from './song';
 
+type Tool = keyof typeof TEXT.tools;
+
 interface Current {
   song: Song;
   index: number;
   open: OpenChart;
   gestures: Gestures;
   drawer: EditDrawer;
+}
+
+function buzz(ms: number): void {
+  try {
+    if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms);
+  } catch { /* refused */ }
 }
 
 export class Work {
@@ -61,6 +70,9 @@ export class Work {
   /** where PLAY was pressed */
   private startLine = 0;
   private sound: { song: Song; index: number; buffer: AudioBuffer | null; ready: Promise<AudioBuffer | null>; settled: boolean } | null = null;
+  private readonly tools = new Map<Tool, HTMLButtonElement>();
+  /** what COPY took from the chart that was open last: it is there again if that one is opened again, else it goes */
+  private copied: { key: string; index: number; clip: Clip | null } | null = null;
   private starting = 0;
   /** No footer button acts before `all` (playing ended by itself), and none near x before `until`. */
   private quiet = { all: 0, until: 0, x: NaN };
@@ -158,6 +170,15 @@ export class Work {
     };
     press($('undo'), () => this.travel(false));
     press($('redo'), () => this.travel(true));
+    $('select').textContent = TEXT.select;
+    press($('select'), () => this.setSelect(!this.cur?.gestures.select.on));
+    for (const name of Object.keys(TEXT.tools) as Tool[]) {
+      const b = el('button', '', TEXT.tools[name]) as HTMLButtonElement;
+      b.dataset.tool = name;
+      this.tools.set(name, b);
+      $('tools').append(b);
+      press(b, () => this.useTool(name));
+    }
     press($('play'), () => void this.play());
     press($('stopBack'), stop('back'));
     press($('stopHere'), stop('here'));
@@ -255,6 +276,44 @@ export class Work {
     }
   }
   private shownDiv = 0;
+
+  // ---- SELECT ----
+  private setSelect(on: boolean): void {
+    const { cur } = this;
+    if (cur) {
+      cur.gestures.cancelAll();
+      cur.gestures.select.turn(on);
+    }
+    this.root.classList.toggle('select', on);
+    $('select').classList.toggle('on', on);
+    this.showTools();
+    this.invalidate();
+  }
+  private showTools(): void {
+    const select = this.cur?.gestures.select;
+    if (!select?.on) return;
+    const { can } = select;
+    for (const [name, b] of this.tools) if (b.disabled === can[name]) b.disabled = !can[name];
+  }
+  private useTool(tool: Tool): void {
+    if (!this.cur || this.player) return;
+    const { open, gestures } = this.cur;
+    const { select } = gestures;
+    gestures.cancelAll(); // the other thumb may still hold the corner: it stays where it is
+    if (!select.can[tool]) return;
+    const change = select[tool]();
+    audio.tone(!change ? 'step' : change.added.length ? 'add' : 'del');
+    if (change) {
+      buzz(EDIT.vibrate.edit);
+      this.afterEdit();
+    }
+    if (tool === 'copy' || tool === 'paste') select.showGhost();
+    else if (change) this.reveal(change, open.view); // it may have been scrolled away since it was selected
+    this.showTools();
+    this.invalidate();
+  }
+
+  // ---- UNDO and REDO ----
   private showUndo(): void {
     const c = this.cur?.open.chart;
     $<HTMLButtonElement>('undo').disabled = !c?.canUndo;
@@ -266,11 +325,15 @@ export class Work {
     const change = forward ? open.chart.redo() : open.chart.undo();
     if (!change) return;
     this.totals[forward ? 'redos' : 'undos']++;
+    gestures.select.travelled(change, forward);
     // the lanes under the other thumb are other ones now; and notes all over the song say nothing about a place
     if (change.keys) gestures.cancelAll();
-    else open.view.revealOne([...change.added, ...change.removed].map(n => n.time));
+    else this.reveal(change, open.view);
     audio.tone(change.added.length ? 'add' : 'del');
     this.afterEdit();
+  }
+  private reveal({ added, removed }: Changed, view: EditView): void {
+    view.revealOne([...added, ...removed].map(n => n.time));
   }
   private afterEdit(): void {
     this.cur?.open.updateRange();
@@ -360,11 +423,7 @@ export class Work {
     const open = song.chart(index);
     const gestures = new Gestures(open.view, open.editable, {
       sound: name => audio.tone(name),
-      buzz: ms => {
-        try {
-          if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(ms);
-        } catch { /* refused */ }
-      },
+      buzz,
       redraw: () => this.invalidate(),
       edited: () => this.afterEdit(),
       refused: () => {
@@ -373,6 +432,7 @@ export class Work {
       },
       zoomed: () => setPrefs({ ppb: open.view.base }),
     });
+    if (this.copied?.key === song.key && this.copied.index === index) gestures.select.clip = this.copied.clip;
     const drawer = new EditDrawer(this.paint, open.view, gestures, open.marks, open.measureAt);
     this.cur = { song, index, open, gestures, drawer };
     open.view.base = prefs.ppb;
@@ -394,6 +454,8 @@ export class Work {
     };
     $('where').firstElementChild!.textContent = song.nameOf(index) || '—';
     $('lock').textContent = open.editable ? '' : TEXT.viewOnly;
+    $<HTMLButtonElement>('select').disabled = !open.editable;
+    this.setSelect(false);
     this.showUndo();
     this.showSnap();
     this.setMode(false);
@@ -406,6 +468,7 @@ export class Work {
     this.starting = 0;
     if (!this.cur) return;
     this.collect();
+    this.copied = { key: this.cur.song.key, index: this.cur.index, clip: this.cur.gestures.select.clip };
     this.cur = null;
     this.strip.release();
     audio.hold(false);
@@ -642,6 +705,7 @@ export class Work {
       again = cur.drawer.draw() || again;
       this.strip.draw();
       this.showTime();
+      this.showTools();
       if (view.divIn(view.grid.sectionAt(view.view).index) !== this.shownDiv) this.showSnap();
       this.paint.end();
       log.edit.add(performance.now() - t0, t, this.moving, this.frames.free);

@@ -39,6 +39,16 @@ export interface Row {
   to: number;
 }
 
+/** What a place in the music is as a time: exact, and as a note there gets it. */
+export type Place = Pick<Tick, 'exact' | 'time'>;
+
+/** The beats a section counts for. A red line a little off the beat counts as on it, so that rows copied across it stay rows. */
+function beatsIn(s: Section): number {
+  const beats = (s.end - s.time) / s.beatLength;
+  const near = Math.round(beats * 4) / 4;
+  return Math.abs(near - beats) <= GRID.seamBeats ? near : Math.round(beats * GRID.finest) / GRID.finest;
+}
+
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 const mod = (a: number, b: number) => ((a % b) + b) % b;
 
@@ -48,6 +58,8 @@ export class SnapGrid {
   readonly sections: readonly Section[];
   /** false = there is no red line, the one section is a stand-in */
   readonly timed: boolean;
+  /** beats from the first red line to each of them */
+  private readonly beat0: readonly number[];
 
   constructor(points: readonly TimingPoint[]) {
     const { reds } = effectivePoints(points);
@@ -61,6 +73,16 @@ export class SnapGrid {
       meter: r.meter,
       line: r.line,
     }));
+    // A red line that is over at once (an absurd BPM for 1 ms, to make the scroll jump) is no part of the music: no beats.
+    let sum = 0;
+    let music: Section | undefined;
+    this.beat0 = this.sections.map(s => {
+      const at = sum;
+      const beats = music && s.end - s.time <= GRID.seamBeats * music.beatLength ? 0 : beatsIn(s);
+      if (beats >= 1) music = s;
+      sum += beats;
+      return at;
+    });
   }
 
   /** The section in force at a time (the first one for times before every red line). */
@@ -216,6 +238,32 @@ export class SnapGrid {
     const k = Math.floor((red.exact - before.time + SCROLL.barSlackMs) / bar);
     const t = this.tick(before.index, k * before.meter, 1);
     return k > 0 && t.exact > red.exact - GRID.seamMs ? [t] : [];
+  }
+
+  // ---- beats, counted from the first red line on through all the others: what is copied keeps its place in them ----
+  beatOf(tick: Tick): number {
+    return this.beatIn(tick.section, tick.n / tick.div);
+  }
+  /** Of a time in a file: its snap if it is on one, for the ms there is rounded. */
+  beatAt(time: number): number {
+    const s = this.sectionAt(time);
+    if (s.end - time < GRID.seamMs) return this.beat0[s.index + 1]!;
+    const tick = this.snapOf(time);
+    return tick ? this.beatOf(tick) : this.beatIn(s.index, (time - s.time) / s.beatLength);
+  }
+  /** Never past the next red line, which may count as a little earlier than it is. */
+  private beatIn(section: number, beats: number): number {
+    return Math.min(this.beat0[section]! + beats, this.beat0[section + 1] ?? Infinity);
+  }
+  /** The other way round. On any snap it is the time of that tick, else the beats as they are. */
+  placeOf(beat: number): Place {
+    const i = Math.max(0, firstIndex(this.sections.length, k => this.beat0[k]! > beat + 1e-6) - 1);
+    const s = this.sections[i]!;
+    const local = beat - this.beat0[i]!;
+    const n = Math.round(local * GRID.finest);
+    if (Math.abs(local - n / GRID.finest) < 1e-6) return this.tick(i, n, GRID.finest as Divisor);
+    const exact = s.time + local * s.beatLength;
+    return { exact, time: Math.floor(exact + 1e-6) };
   }
 
   /** The coarsest snap a time sits on, or null when it is off the grid. */

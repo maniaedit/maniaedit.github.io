@@ -41,7 +41,7 @@ const run = (name, opts, fn) => jobs.push(() => test(name, async () => {
 const start = async (c, file, nth = 0) => { await openFile(c.page, file.path); await openChart(c.page, nth); await sleep(80); };
 const play = async c => { await c.T.tapEl('#play'); await c.page.waitForSelector('#work.play'); };
 const setZoom = (page, ppb) => page.evaluate(ppb => { const w = window.__app.work; w.cur.open.view.ppb = ppb; w.invalidate(); }, ppb);
-const boxes = page => page.evaluate(() => Object.fromEntries(['#work', '#work > .bar', '#where', '#where b', '#where span', '#strip', '#stage', '#cv', '#badges', '#lock', '#mute', '#work .speaker'].map(s => [s, document.querySelector(s)]).concat([...document.querySelectorAll('#work footer')].filter(e => e.offsetParent).flatMap(e => [['footer', e], ...[...e.children].map((r, i) => [`footer row ${i}`, r])]))
+const boxes = page => page.evaluate(() => Object.fromEntries(['#work', '#work > .bar', '#where', '#where b', '#where span', '#strip', '#stage', '#cv', '#badges', '#lock', '#mute', '#work .speaker'].map(s => [s, document.querySelector(s)]).concat([...document.querySelectorAll('#work footer')].filter(e => e.offsetParent).flatMap(e => [['footer', e], ...[...e.children].filter(r => r.offsetParent).map((r, i) => [`footer row ${i}`, r])]))
   .map(([s, e]) => { const r = e?.getBoundingClientRect(); return [s, r && [r.left, r.top, r.right, r.bottom].join(' ')]; })));
 /** Pixels of two screenshots that differ, but for the boxes given in CSS px; and the box around them. */
 const compare = (page, a, b, dpr, not) => page.evaluate(async ([a, b, dpr, not]) => {

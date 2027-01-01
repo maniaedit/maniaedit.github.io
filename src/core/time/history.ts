@@ -143,6 +143,8 @@ export class ChartDoc {
   private readonly redoSteps: Step[] = [];
   private readonly gestures = new Set<Gesture>();
   private nextId: number;
+  /** the notes of the file, for lookups */
+  private file: NoteIndex | null = null;
   private edits = 0;
 
   constructor(
@@ -181,10 +183,9 @@ export class ChartDoc {
    * put back there takes its line, and with it the hitsound; also as a long note or with another length.
    */
   goneNote(col: number, time: number): Note | null {
-    const near = this.fileNotes.filter(n => n.line !== null && n.col === col && Math.abs(n.time - time) <= GRID.onGridMs);
-    if (near.length === 0) return null;
-    const used = new Set(this.notes.sorted.map(n => n.line));
-    const free = near.filter(n => !used.has(n.line)).sort((a, b) => Math.abs(a.time - time) - Math.abs(b.time - time));
+    const off = (n: Note): number => Math.abs(n.time - time);
+    const near = (this.file ??= new NoteIndex(this.fileNotes)).inColumn(col, time - GRID.onGridMs, time + GRID.onGridMs);
+    const free = near.filter(n => n.line !== null && off(n) <= GRID.onGridMs && !this.notes.hasLine(n.line)).sort((a, b) => off(a) - off(b));
     return free[0] ?? null;
   }
 
