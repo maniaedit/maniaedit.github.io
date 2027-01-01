@@ -4,7 +4,7 @@ import { COLOR, EDIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import type { Gestures } from './gestures';
 import type { EditView } from './edit-view';
-import type { HitLight } from './hit-light';
+import { type HitLight, laneColor } from './hit-light';
 import type { Look, Paint } from './paint';
 
 /** A BPM or SV change, as text at its time. */
@@ -15,13 +15,17 @@ export interface Mark {
 }
 
 const STYLE = {
-  note: { fill: '#eef1f7', body: 'rgba(238,241,247,0.42)' },
-  view: { fill: '#c3c9d8', body: 'rgba(195,201,216,0.36)' },
   fixed: { stroke: 'rgba(255,255,255,0.45)', lw: 1.5, dash: [3, 3], body: 'rgba(255,255,255,0.10)' },
   add: { fill: 'rgba(245,197,66,0.40)', stroke: '#f5c542', lw: 1.5, dash: [4, 3], body: 'rgba(245,197,66,0.22)' },
   long: { fill: '#5fe0ff', stroke: '#ffffff', lw: 1.5, body: 'rgba(95,224,255,0.38)' },
   del: { fill: 'rgba(255,70,70,0.30)', stroke: '#ff5252', lw: 2, dash: [3, 3], body: 'rgba(255,70,70,0.18)' },
 } satisfies Record<string, Look>;
+
+/** What is there has the colour of its lane, as in PLAY with SV. */
+const looks = (fills: readonly string[], alpha: string): ReadonlyMap<string, Look> =>
+  new Map(COLOR.lanes.map((lane, i) => [lane, { fill: fills[i]!, body: fills[i]! + alpha }]));
+const NOTE = looks(COLOR.lanes, '6b');
+const VIEW = looks(COLOR.lanesView, '5c');
 
 const beatsText = (beats: number): string => String(Math.round(beats * 100) / 100);
 
@@ -112,9 +116,10 @@ export class EditDrawer {
 
     const slack = EDIT.noteH / v.pxPerMs;
     const dying = new Map(writers.map(w => [w.plan.type === 'del' ? w.plan.old : null, w.a]));
-    const style = g.writable ? STYLE.note : STYLE.view;
+    const there = g.writable ? NOTE : VIEW;
     for (const n of v.chart.notes.visible(bottom - slack, v.timeAtY(0) + slack)) {
       const a = dying.get(n);
+      const style = there.get(laneColor(n.col, v.lanes))!;
       if (a === undefined) this.bar(n.col, n.time, n.end, h, style);
       else {
         p.faded(a, () => this.bar(n.col, n.time, n.end, h, STYLE.del));

@@ -1,8 +1,8 @@
 /**
  * Draws PLAY with SV: notes fall by SV, everything is a pure function of the time, so seeking needs no state. (Without
  * SV, PLAY is EditDrawer's picture set in motion.) What both have is in the same place: the lanes, the line, and the
- * middle of a note on it when the note is due. The notes keep the colours of their lanes here: spacing by SV says
- * nothing about beats, and one look tells which of the two pictures this is.
+ * middle of a note on it when the note is due; the notes have the same colours. The lines of the rows are missing here:
+ * spacing by SV says nothing about beats.
  * Only plain rectangles and ready-made pictures are drawn per frame; no gradients, no text.
  */
 import type { NoteIndex, ScrollModel, Tick } from '../core/time';

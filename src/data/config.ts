@@ -333,8 +333,9 @@ export const COLOR = {
   stripLit: '#a9b8dc',
   stripView: 'rgba(77,141,255,0.30)',
   stripLine: '#dfe7ff',
-  /** play view: outer, inner and middle lanes */
-  lanes: ['#eef1f7', '#6aa8ff', '#ffc857'],
+  /** notes by lane: outer, inner and middle lanes; and those of a chart that can only be looked at */
+  lanes: ['#ffffff', '#37c9ff', '#ffd336'],
+  lanesView: ['#c9ced9', '#329ec6', '#c7a738'],
   receptor: 'rgba(255,255,255,0.20)',
   judge: 'rgba(255,255,255,0.55)',
   playMeasure: 'rgba(255,255,255,0.20)',
