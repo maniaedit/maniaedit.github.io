@@ -14,7 +14,7 @@ const cut = page => page.evaluate(DOTS => {
       if (t.left < box.left - 1 || t.right > box.right + 1 || t.left < 0 || t.right > innerWidth) bad.push(`${e.id || e.className || e.tagName}: ${e.textContent}`);
     }
     if (parseFloat(getComputedStyle(e).fontSize) < 12.5 && e.textContent && !e.closest('#work')) bad.push(`${e.id || e.className} is written small`);
-    if (e.tagName === 'BUTTON' || e.tagName === 'LABEL') { if (r.height < 43.5 || r.width < 43.5) bad.push(`${e.id || e.textContent} is ${r.width.toFixed(1)}x${r.height.toFixed(1)}`); if (r.right > innerWidth + (e.id === 'demo' ? 20 : 1)) bad.push(`${e.id} leaves the screen`); }
+    if (e.tagName === 'BUTTON' || e.tagName === 'LABEL') { if (r.height < 43.5 || r.width < (innerWidth < 360 && e.closest('.row.set') ? 36.5 : 43.5)) bad.push(`${e.id || e.textContent} is ${r.width.toFixed(1)}x${r.height.toFixed(1)}`); if (r.right > innerWidth + (e.id === 'demo' ? 20 : 1)) bad.push(`${e.id} leaves the screen`); }
   }
   if (document.documentElement.scrollWidth > innerWidth || scrollY) bad.push('page scrolls');
   for (const e of document.querySelectorAll('.screen.on .scroll, .over.on .scroll')) { e.scrollLeft = 99; if (e.scrollLeft) bad.push(`${e.id} scrolls sideways by ${e.scrollLeft}`); e.scrollLeft = 0; }

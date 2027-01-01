@@ -5,8 +5,8 @@
 import type { Divisor } from '../core/time';
 
 export const EDIT = {
-  /** px per beat (of the most common BPM), independent of the snap */
-  zoom: { start: 176, min: 44, max: 1056 },
+  /** px per beat (of the most common BPM) at 1.00x, independent of the snap. At a slow rate a pinch may go down to `least`; other rates: EditView.zoomMin */
+  zoom: { start: 176, min: 44, max: 1056, least: 22 },
   snap: 4 as Divisor,
   snaps: [2, 3, 4, 6, 8, 12, 16] as Divisor[],
   /** where the anchor line rests, px above the chart's bottom edge */
@@ -69,13 +69,15 @@ export const EDIT = {
 export const PLAY = {
   /** as in lazer: 1 to 40 by 0.1, 8 at first; held down it goes from one whole number to the next */
   speed: { start: 8, min: 1, max: 40, step: 0.1, repeatMs: 110, repeatAfterMs: 400 },
-  /** the flash of a hit, the smaller one of a release, and the light in the lane, ms */
+  /** the rate, held down, rests a while on the ones that are wanted most, in hundredths */
+  rate: { restAt: [50, 75, 100, 125, 150] as readonly number[], restMs: 350 },
+  /** the flash of a hit, the smaller one of a release, and the light in the lane, real ms at any rate */
   hitMs: 170,
   releaseMs: 110,
   laneMs: 130,
   /** height of the lane light, share of the lane */
   beam: 0.42,
-  /** the song ends this long after its last sound or note */
+  /** the song ends this long after its last sound or note, real ms */
   endMs: 700,
   tickTimerMs: 50,
   /** playing starts this much before the line, so a note on it still sounds */
@@ -83,6 +85,9 @@ export const PLAY = {
   /** After the buttons changed places, a press this soon and this near is the second one of a double tap: it does nothing. */
   guardMs: 400,
   guardPx: 56,
+  /** After - or +, a press so soon on the top edge of the buttons below and this near (guardPx) was meant for it: it does nothing. */
+  edgeMs: 500,
+  edgePx: 10,
   /** the audio clock has to run within this time, else the song plays without sound */
   startWaitMs: 1200,
   /** the sound is looked at for this long to see whether it is really there */
@@ -127,6 +132,33 @@ export const SOUND_OUT = {
    * -72 dBFS from where Chrome calls a page audible.
    */
   awake: { hz: 20, gain: 0.0002 },
+} as const;
+
+/** Songs at other rates than 1.00x (src/app/song-sound.ts). */
+export const RATE_SOUND = {
+  /** in place of CLOCK.startLeadSec: the first of the sound has to be made first */
+  startLeadSec: 0.1,
+  /** a new rate counts from so long after the press: time to make the first of its sound */
+  leadSec: 0.05,
+  /** the first of it has to be ready so long before its moment; else the moment is put off, up to longestLeadSec from now */
+  spareSec: 0.015,
+  longestLeadSec: 0.2,
+  /** this much is made at once then, and later so much at a time, until there is aheadSec of it: a busy page is not heard */
+  firstSec: 0.3,
+  turnSec: 0.2,
+  /** ... but on a slow phone no more than what takes so long; leastSec there has to be */
+  turnMs: 12,
+  leastSec: 0.1,
+  aheadSec: 1,
+  timerMs: 50,
+  /** sound is made in pieces of so many samples */
+  pieceFrames: 2048,
+  /** after a longer stop of the page the sound goes on this much later than now */
+  lateSec: 0.02,
+  /** sound is made for this long after the end of the song */
+  tailSec: 0.1,
+  /** after a song was opened so many pieces are made at each of these rates and thrown away */
+  warm: { rates: [90, 50, 110, 200], pieces: 8, pauseMs: 20 },
 } as const;
 
 /** The sliders of the sound panel. The panel does not scroll. */

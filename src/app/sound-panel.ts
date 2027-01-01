@@ -38,7 +38,7 @@ export class SoundPanel {
     const step = (text: string, d: 1 | -1): HTMLElement => {
       const b = el('button', '', text);
       b.setAttribute('aria-label', `${TEXT.wait} ${text}`);
-      press(b, () => this.setWait(stepWait(prefs.wait, d)), { afterMs: PLAY.speed.repeatAfterMs, everyMs: PLAY.speed.repeatMs });
+      press(b, () => this.setWait(stepWait(prefs.wait, d)), { afterMs: PLAY.speed.repeatAfterMs, everyMs: () => PLAY.speed.repeatMs });
       return b;
     };
     line.append(step('−', -1), this.wait.root, step('+', 1));

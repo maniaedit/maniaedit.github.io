@@ -6,6 +6,7 @@ import { clamp } from '../view/edit-view';
 export type Volume = keyof typeof VOLUME.start;
 
 export interface Prefs extends Record<Volume, number> {
+  /** the zoom at 1.00x */
   ppb: number;
   div: Divisor;
   /** PLAY with SV, or as EDIT shows it */
@@ -26,7 +27,7 @@ export function readPrefs(text: string | null): Prefs {
     // `offset` was the wait before it had a name of its own; its negative values moved the picture ahead
     const old = typeof v.offset === 'number' ? clamp(v.offset, WAIT.min, WAIT.max) || 0 : start.wait;
     return {
-      ppb: num(v.ppb, EDIT.zoom.min, EDIT.zoom.max, start.ppb),
+      ppb: num(v.ppb, EDIT.zoom.least, EDIT.zoom.max, start.ppb),
       div: EDIT.snaps.find(d => d === v.div) ?? start.div,
       sv: v.sv === true,
       speed: num(v.speed, PLAY.speed.min, PLAY.speed.max, start.speed),

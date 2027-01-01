@@ -25,6 +25,50 @@ describe('EditView', () => {
     }
   });
 
+  it('at another rate the picture is larger or smaller by it, so that a real second has as many px', () => {
+    const v = make([]);
+    for (const zoom of [44, 97.3, 176, 1056]) {
+      v.rate = 100;
+      v.ppb = zoom;
+      const second = v.pxPerMs * 1000;
+      for (let rate = 25; rate <= 200; rate += 5) {
+        v.rate = rate;
+        expect((v.pxPerMs * 1000 * rate) / 100, `${zoom} px at ${rate}`).toBeCloseTo(second, 9);
+        expect(v.ppb).toBeCloseTo((zoom * 100) / rate, 9);
+      }
+      v.rate = 100;
+      expect(v.ppb).toBe(zoom);
+    }
+  });
+  it('a zoom set at another rate belongs to that rate, and every one of them is scrolled as fast at all the others', () => {
+    const v = make([]);
+    v.rate = 50;
+    v.ppb = 300;
+    expect(v.base).toBe(150);
+    for (const [rate, far, near] of [[25, 88, 4224], [50, 44, 2112], [75, 44, 1408], [100, 44, 1056], [200, 22, 528]] as const) {
+      v.rate = rate;
+      expect([v.zoomMin, v.zoomMax]).toEqual([far, near]);
+      for (const zoom of [far, near]) {
+        v.ppb = zoom;
+        for (const other of [25, 50, 100, 200]) {
+          v.rate = other;
+          expect((v.ppb * other) / 100).toBeCloseTo((zoom * rate) / 100, 9);
+        }
+        v.rate = rate;
+      }
+      v.ppb = (150 * 100) / rate;
+    }
+    // smaller than 1.00x can be pinched to: shown all the same, and a pinch goes on from there
+    v.rate = 50;
+    v.ppb = 44;
+    v.rate = 100;
+    expect([v.ppb, v.zoomMin]).toEqual([22, 22]);
+    v.ppb = 30;
+    expect(v.zoomMin).toBe(30);
+    v.ppb = 60;
+    expect(v.zoomMin).toBe(44);
+  });
+
   it('of several changed places none is shown when one is in sight, else the nearest', () => {
     const v = make([]);
     v.jump(10_000);

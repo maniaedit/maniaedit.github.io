@@ -66,13 +66,14 @@
         </div>
         <footer class="edit">
           <div class="row chips" id="chips"></div>
-          <div class="row main"><button type="button" id="undo"></button><button type="button" id="redo"></button><button type="button" id="play" class="go"></button></div>
+          <div class="row main"><button type="button" id="undo"></button><button type="button" id="redo"></button><div class="split"><button type="button" id="rateEdit"></button><button type="button" id="play" class="go"></button></div></div>
         </footer>
         <footer class="playing">
           <div class="row set">
             <button type="button" id="tick"></button>
             <button type="button" id="sv"></button>
-            <div class="stepper"><button type="button" id="slower">−</button><span id="speed"></span><button type="button" id="faster">+</button></div>
+            <div class="stepper speed"><button type="button" id="slower">−</button><span id="speed"></span><button type="button" id="faster">+</button></div>
+            <div class="stepper rate"><button type="button" id="rateLess">−</button><button type="button" id="rate"></button><button type="button" id="rateMore">+</button></div>
           </div>
           <div class="row main"><button type="button" id="stopBack"></button><button type="button" id="stopHere" class="go"></button></div>
         </footer>

@@ -19,18 +19,25 @@ export function eventTime(e: Event): number {
 
 /**
  * A button that acts when the finger lands, for the thumbs that tap fast (UNDO, snap, PLAY). The keyboard works too.
- * With `repeat`, it goes on while it is held. `act` is told when and where (x on the page) it was pressed, and whether
- * this is a repeat.
+ * With `repeat`, it goes on while it is held. `act` is told when and where (x on the page, y from the top of the button)
+ * it was pressed, and whether this is a repeat.
  */
-export function press(b: HTMLElement, act: (at: number, x: number, again: boolean) => void, repeat?: { afterMs: number; everyMs: number }): void {
+export type Act = (at: number, x: number, again: boolean, y: number) => void;
+export interface Repeat {
+  afterMs: number;
+  /** read after every step: it may rest longer somewhere */
+  everyMs: () => number;
+}
+export function press(b: HTMLElement, act: Act, repeat?: Repeat): void {
   let id: number | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let x = NaN;
+  let y = NaN;
   const again = (ms: number): void => {
     timer = setTimeout(() => {
       if (!b.offsetParent) return; // the screen changed under the finger
-      act(performance.now(), x, true);
-      again(repeat!.everyMs);
+      act(performance.now(), x, true, y);
+      again(repeat!.everyMs());
     }, ms);
   };
   const stop = (e: PointerEvent): void => {
@@ -48,13 +55,39 @@ export function press(b: HTMLElement, act: (at: number, x: number, again: boolea
     } catch { /* the finger is already gone */ }
     b.classList.add('down');
     x = e.clientX;
-    act(eventTime(e), x, false);
+    y = e.clientY - b.getBoundingClientRect().top;
+    act(eventTime(e), x, false, y);
     if (repeat) again(repeat.afterMs);
   });
   b.addEventListener('pointerup', stop);
   b.addEventListener('pointercancel', stop);
   b.addEventListener('click', e => {
-    if (e.detail === 0) act(eventTime(e), NaN, false); // Enter or Space
+    if (e.detail === 0) act(eventTime(e), NaN, false, NaN); // Enter or Space
+  });
+}
+/** A button between others that are tapped fast: it acts when the finger lifts, if it is still there. `act` is told when and where it landed. */
+export function pressAndLift(b: HTMLElement, act: Act): void {
+  let down: { id: number; at: number; x: number; y: number } | null = null;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (down) return;
+    down = { id: e.pointerId, at: eventTime(e), x: e.clientX, y: e.clientY - b.getBoundingClientRect().top };
+    try {
+      b.setPointerCapture(e.pointerId);
+    } catch { /* the finger is already gone */ }
+    b.classList.add('down');
+  });
+  for (const type of ['pointerup', 'pointercancel'] as const)
+    b.addEventListener(type, e => {
+      if (e.pointerId !== down?.id) return;
+      const { at, x, y } = down;
+      down = null;
+      b.classList.remove('down');
+      const r = b.getBoundingClientRect(); // empty if the screen changed under the finger
+      if (type === 'pointerup' && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom) act(at, x, false, y);
+    });
+  b.addEventListener('click', e => {
+    if (e.detail === 0) act(eventTime(e), NaN, false, NaN);
   });
 }
 

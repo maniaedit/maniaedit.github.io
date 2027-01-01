@@ -23,6 +23,8 @@ export const TEXT = {
   noSound: '소리 없음',
   tick: 'TICK',
   speed: 'SPEED',
+  /** read out only: the buttons show - 0.75x + */
+  rate: '배속',
   /** PLAY with or without SV */
   sv: 'SV',
   // --- the sound panel ---

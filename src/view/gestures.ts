@@ -466,7 +466,7 @@ export class Gestures {
     // followed one finger a little: the beat that was under them stays the one that is meant.
     // Not so when the second one joined a scroll: that may be one thumb taking over from the other.
     if (q.joined) [q.d0, q.time] = [d, v.timeAtY(mid)];
-    const target = clamp((v.ppb * d) / q.d0, EDIT.zoom.min, EDIT.zoom.max);
+    const target = clamp((v.ppb * d) / q.d0, v.zoomMin, v.zoomMax);
     this.pinch = { a: q.a, b: q.b, d: q.d0, ppb: v.ppb, time: q.time, t0: now(), ratio: v.ppb / target, shift: v.timeAtY(mid) - q.time };
     this.counts.pinches++;
     return true;
@@ -477,11 +477,11 @@ export class Gestures {
     const v = this.v;
     const d = Math.max(1, Math.hypot(z.a.x - z.b.x, z.a.y - z.b.y));
     const want = (z.ppb * d) / z.d;
-    const ppb = clamp(want, EDIT.zoom.min, EDIT.zoom.max);
+    const ppb = clamp(want, v.zoomMin, v.zoomMax);
     if (ppb !== want) [z.d, z.ppb] = [d, ppb]; // at the limit: turning back works at once
     const left = 1 - clamp((now() - z.t0) / EDIT.pinchEaseMs, 0, 1);
     if (left === 0) [z.ratio, z.shift] = [1, 0];
-    v.ppb = clamp(ppb * z.ratio ** left, EDIT.zoom.min, EDIT.zoom.max);
+    v.ppb = clamp(ppb * z.ratio ** left, v.zoomMin, v.zoomMax);
     v.view = z.time + z.shift * left - (v.lineY - (z.a.y + z.b.y) / 2) / v.pxPerMs;
     v.line = v.view;
   }

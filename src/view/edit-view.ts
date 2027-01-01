@@ -4,7 +4,7 @@
  */
 import type { Note } from '../core/types';
 import type { ChartDoc, Divisor, SnapGrid, Tick } from '../core/time';
-import { GRID } from '../core/numbers';
+import { GRID, RATE } from '../core/numbers';
 import { EDIT } from '../data/config';
 
 /** Something in the file that is shown but cannot be edited; nothing can be placed on it. */
@@ -24,8 +24,10 @@ export class EditView {
   lineY = 0;
   /** the chosen snap; rows may be coarser, see divIn() */
   div: Divisor = EDIT.snap;
-  /** px per beat of `beat` */
-  ppb: number = EDIT.zoom.start;
+  /** the zoom at 1.00x, px per beat of `beat`. Another rate does not touch it. */
+  base: number = EDIT.zoom.start;
+  /** of PLAY, in hundredths: 75 is 0.75x */
+  rate: number = RATE.one;
   /** time on the anchor line; the resting target of the view */
   line = 0;
   /** time drawn there right now (eases toward `line`) */
@@ -61,6 +63,28 @@ export class EditView {
   }
   get laneW(): number {
     return this.W / this.lanes;
+  }
+  /**
+   * px per beat as shown. A slower song is drawn that much larger, so that PLAY scrolls as many px in a real second at
+   * every rate; EDIT has the picture of PLAY. Set, it is the zoom at this rate.
+   */
+  get ppb(): number {
+    return this.base / (this.rate / RATE.one);
+  }
+  set ppb(px: number) {
+    this.base = px * (this.rate / RATE.one);
+  }
+  /**
+   * How far a pinch goes. Every zoom that can be set at one rate has its counterpart at all the others, so the scroll
+   * is as fast at each of them: nothing is cut short when the rate changes. That is why 1.00x may show less than its
+   * own limit, if that was set at a slower rate; a pinch goes on from there and not below it.
+   */
+  get zoomMin(): number {
+    const rate = this.rate / RATE.one;
+    return Math.min(this.ppb, rate < 1 ? Math.max(EDIT.zoom.min, EDIT.zoom.least / rate) : EDIT.zoom.min / rate);
+  }
+  get zoomMax(): number {
+    return EDIT.zoom.max / (this.rate / RATE.one);
   }
   get pxPerMs(): number {
     return this.ppb / this.beat;

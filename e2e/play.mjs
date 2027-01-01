@@ -117,8 +117,8 @@ run('while it waits it says so, in a place of its own; STOP in that time is wher
 });
 run('SV on and off while playing: time and sound go on, SPEED counts only with it, and it is kept', {}, async c => {
   const { page, T, context } = c; await start(c, bpm); await T.goTo(3000); await sleep(1100); await page.evaluate(() => { window.__starts = []; }); await play(c); await T.playing();
-  const at = () => page.evaluate(() => [window.__app.work.playTime - window.__ctx.currentTime * 1000, window.__starts.filter(s => s[0] > 1).length, document.querySelector('#faster').disabled]);
-  const [before, n, off] = await at(); assert.deepStrictEqual([n, off], [1, true]); await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.0/);
+  const at = () => page.evaluate(() => [window.__app.work.playTime - window.__ctx.currentTime * 1000, window.__starts.filter(s => s[0] > 1).length, !document.querySelector('#faster').offsetParent]);
+  const [before, n, off] = await at(); assert.deepStrictEqual([n, off], [1, true], 'SPEED is there only with SV');
   for (const on of [true, false, true]) { await T.tapEl('#sv'); await sleep(120); const [now, n, off] = await at(); assert(Math.abs(now - before) < 40, `${now - before} ms`); assert.deepStrictEqual([n, off], [1, !on]); }
   await T.tapEl('#faster'); assert.match(await page.locator('#speed').innerText(), /^8\.1/);
   const other = await open(browser, { context }); await start(other, bpm); await other.T.tapEl('#play'); await other.page.waitForSelector('#work.play'); assert(await other.page.locator('#sv.on').count()); assert.match(await other.page.locator('#speed').innerText(), /^8\.1/); await other.page.close();

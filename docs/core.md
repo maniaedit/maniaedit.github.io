@@ -136,14 +136,16 @@ Not copied: the 2.3 % longer time range of the Argon and Triangles skins (this a
 **`SongClock`** (every call takes the audio time in seconds)
 - `play` returns the audio time at which the sound is due.
 - `pause` stops where the picture is. `seek`, `setRate`, `setVisualOffset(ms)` (positive = the picture waits).
-- `songTime` is the sound; `viewTime` is the picture and never goes back.
+- `setRate(rate, audioSec)`: 1 = as fast as the song is. `audioSec` may lie a moment ahead; until then the former rate counts, and the picture follows when the sound of that moment is heard. `songTime`, `viewTime` and `audioTimeOf` know the last 64 rates.
+- `songTime` is the sound; `viewTime` is the picture and never goes back. `viewRate` is the rate the picture moves at.
 - `audioTimeOf(songMs)`, `fileStart(fileOffsetMs)` → `{when, from}`
 
 **`AudioTimeSmoother.update(audioSec, frameMs)`** evens out a stepping audio clock. Call `reset()` after play, seek or resume.
 
 **`TickScheduler`**
-- `next(clock, audioSec, timesIn)` gives each sound of the next 0.2 s exactly once.
-- After play, seek or a rate change, cancel the sounds already handed over and call `restart(clock, audioSec)`.
+- `next(clock, audioSec, timesIn)` gives each sound of the next 0.5 s exactly once.
+- After play or seek, cancel the sounds already handed over and call `restart(clock, audioSec)`.
+- After `clock.setRate(rate, audioSec)`, cancel those due at `audioSec` or later and call `rateChanged(clock, audioSec)`: they come once more, at their new moments.
 
 **`ChartDoc(chart)`** (undo and redo)
 - `begin()` returns a gesture: `add`, `remove(id)`, `replace(id, change)`, `setPoints`, then `commit()` or `cancel()`.
@@ -156,6 +158,84 @@ Not copied: the 2.3 % longer time range of the Argon and Triangles skins (this a
 **`retimeNote(note, oldGrid, newGrid)`** moves a note to the same tick after a BPM or offset change.
 
 **`effectivePoints`, `svOf`, `mostCommonBeatLength`, `lastNoteTime`** are also exported.
+
+## The song at another rate (`src/core/rate/`, no DOM, and `src/app/song-sound.ts`)
+0.25x to 2.00x with the pitch kept. Rates are whole hundredths everywhere but in `SongClock` and `Stretch` (1 = as fast as the song is). At 1.00x the song is one native node, as it always was, and none of this runs.
+
+**How.** The song is played at its own speed in pieces of some 20 to 400 ms. At a slow rate a little is repeated now and then, at a fast one a little is left out. Where two pieces meet they are mixed for 8 ms, at a place where both are the same wave as well as that can be. Attacks are looked for first. Each is played whole at its moment of the clock (or up to 1.5 ms beside it, if the wave fits better there), and everything else happens between them. So nothing adds up: after an hour the error is that of the last attack.
+
+Below 1x an attack that is missed is struck twice, because a repeat goes back across it. So weaker ones count there (`ATTACK.slowShare`), and a repeat may wait up to 20 ms for a place where the wave really goes on (`RATE.repeatLateMs`), which it does not across the beginning of a note. Above 1x the stricter measure stays: with the weaker one dense 16ths push each other out.
+
+**Ways that were weighed.**
+- An `<audio>` element with `preservesPitch`: no exact start on the audio clock, and its own delay. Not measured.
+- An AudioWorklet: tried, and it cannot be loaded from a blob in a page that is opened as a file. Its samples would have to come from the main thread as well.
+- A Worker: needs a copy of the song (230 MB for 10 minutes in stereo) or slices of it, and the main thread still has to hand over the result.
+- Chosen: the main thread makes pieces of 2048 samples and schedules each on the very sample after the one before, 1 s ahead. It takes 4 to 17 ms for a second of sound (30 to 125 ms on a CPU slowed 6 times), needs no second copy, and works offline and from a file. A page that stands still for 250 ms again and again is not heard.
+- The code is our own. SoundTouch is LGPL and was not used.
+
+**`SongSound(ctx, out, buffer)`** is one playback
+- `start(when, from, rate = 100)`: the song is at second `from` at second `when` of the audio clock.
+- `setRate(rate)` returns the second from which the new rate counts: 50 ms from now, or later if the first of the new sound is not ready by then, and never before the last change. No gap, no click, and the song does not jump.
+- `warmUp(buffer)` makes 1.4 s of sound in small turns and throws it away, once after a song was opened. Without it the first change held the page up for 30 ms (100 ms on a CPU slowed 4 times) while the browser compiled, and came 150 ms after the press; with it 8 ms (30 ms), and 50 ms after the press.
+- `stop()` is silent at once. `ahead` = seconds of sound that are ready (Infinity at 1.00x).
+- `Audio.start(buffer, when, from, rate)`, `Audio.setRate(rate)` and `Audio.cancelTicks(from)` are the way to it from the app.
+
+**`Stretch(channels, sampleRate, at, start, rate, attacks?)`** is the calculation
+- `render(out, from, frames)` writes any stretch of the output. The size of the pieces makes no difference.
+- `change(rate, at)` from an output frame on, `songAt(frame)`, `copy()`, `end`.
+- `straight()`: back at 1.00x, the frame from which on the song is simply played. `SongSound` hands over to one native node there.
+
+**`Attacks(channels, sampleRate)`**: `next(from, to)`, `previous(to, from)`, in samples. It looks at 250 ms at a time, when asked, and remembers.
+
+**Changing the rate while playing**
+```ts
+const at = audio.setRate(rate); // hundredths
+clock.setRate(rate / 100, at);
+audio.cancelTicks(at);
+ticker.rateChanged(clock, at); // then hand over ticks as usual
+```
+
+**In the app** (`Player.setRate`, `Work.setRate`, `EditView`)
+- `work.rate` is the rate of the buttons. `player.shownRate` is that of the picture: `SongClock.viewRate`, so the zoom changes in the very picture in which the speed does.
+- `EditView.base` is the zoom at 1.00x and no rate touches it; `ppb`, what is shown, is always `base` divided by the rate, and nothing cuts it short. Only a pinch has limits, `zoomMin` and `zoomMax`, and they are such that `base` stays within 22 to 1056. Kept on the phone is `base`, and no rate.
+- PLAY with SV gets SPEED divided by the rate, which is lazer's `TargetTimeRange * AggregateTempo`.
+- Before the first sound a change begins the playback anew (`t < due`); while a finger holds the strip only the clock is told.
+- At other rates the sound starts `RATE_SOUND.startLeadSec` (100 ms instead of 50) after PLAY. On a CPU slowed 6 times its first piece was ready 51 ms or more before its moment.
+- In the report: the rate, how often it was changed while playing, and the longest the page stood still for it.
+- `node e2e/play-rate.mjs`: px per real second read off the screen (within 0.4 % at 0.25x to 2x), EDIT beside PLAY, what goes out against the notes (ticks within 0.05 ms, clicks within 5 ms), the wait, the buttons. At 1.00x what goes out was compared once with the build before, 9 s of it: every sample of the song is the same, and the ticks are to within rounding (3e-8).
+
+**Measured** (made-up sounds; `npm test` and `node e2e/rate.mjs` check the main ones). Distance of a stroke from its moment, real ms, 95 % / most:
+
+| | 0.25x | 0.5x | 0.75x | 0.9x | 1.05x | 1.5x | 2x |
+|---|---|---|---|---|---|---|---|
+| drums, 16ths of 180 BPM | 2.5 / 2.8 | 1.7 / 1.7 | 1.5 / 1.5 | 1.5 / 1.6 | 1.5 / 1.5 | 1.4 / 1.4 | 0.2 / 0.2 |
+| the same over chords and bass | 2.4 / 4.0 | 1.8 / 2.0 | 1.6 / 1.9 | 1.5 / 1.6 | 1.5 / 1.5 | 1.6 / 1.9 | 1.6 / 1.8 |
+| practice song | 4.9 / 6.2 | 2.5 / 3.3 | 1.8 / 2.0 | 1.6 / 1.8 | 1.5 / 1.6 | 1.9 / 2.3 | 1.8 / 2.0 |
+| 20 random songs, 1942 drums | 3.4 / 128 | 2.1 / 47 | 1.6 / 3.1 | 1.5 / 2.0 | 1.5 / 1.7 | 1.6 / 8.1 | 1.7 / 18 |
+| the same, 948 soft notes alone | 123 / 229 | 44 / 54 | 15 / 28 | 8.2 / 13 | 4.1 / 8.7 | 4.2 / 19 | 8.5 / 26 |
+
+Notes of a melody that are struck twice: the loudness of the note itself falls by 8 dB and rises again. In brackets: with the attacks and places of fast rates.
+
+| | 0.25x | 0.5x | 0.75x | 0.9x |
+|---|---|---|---|---|
+| plucked 16ths, 174 BPM | 20 % (53) | 9 % (38) | 3 % (13) | 1 % (2) |
+| detuned saw, the same 16ths | 24 % (73) | 18 % (46) | 10 % (13) | 1 % (3) |
+| piano 8ths over held chords | 10 % (32) | 12 % (21) | 2 % (4) | 1 % (1) |
+| slow voice with vibrato | 29 % (20) | 22 % (13) | 0 % (5) | 0 % (0) |
+
+- In the first three rows no stroke is doubled or lost.
+- The random songs and the melodies in these tables were made with new seeds after the numbers of the engine were fixed, and nothing was changed after they were measured. (An older set of ten songs was looked at while `RATE.repeatLateMs` was chosen, out of 10, 20 and 30 ms, and looked better.) The 95 % are the worse of two sets of ten songs.
+- Of the 1942 drums 2 are struck twice at 0.25x and 2 at 0.5x, none at the other rates, and none is lost.
+- Right after a change (250 ms) one stroke may be up to 34 ms off, because there is no time to go to its place. Still none is doubled or lost.
+
+**Known limits**
+- **Melodies below 1x.** A note as loud as the one before it, with no drum on the same moment, may be struck twice (table above), and the first of it then comes early: in the worst 5 % by some 30 ms at 0.5x and up to 18 ms at 0.75x. A slow voice became worse at 0.5x and slower by what made the rest better.
+- A soft note that begins under louder sound is often not found. Such a note may be heard twice (30 % of the soft ones in the random songs at 0.25x, 15 % at 0.5x, 5 % at 0.75x, 3 % at 0.9x), and above 1x some are lost (0.4 % at 1.05x, 3 % at 1.5x, 2 % at 2x).
+- At 2x a stroke of dense 16ths is dropped once in a long while (1 of 780).
+- Drums are not stretched, only the time between them. So they sound drier at a slow rate, and the song as a whole is a little softer (drums alone: 4.6 dB at 0.25x; the practice song 2 dB, and 1 dB at 0.5x).
+- At 0.5x and slower a hi-hat may leave a faint echo or a chopped decay.
+- A tone keeps its pitch to 0.01 cents. Chords are a few cents off at the far rates (one partial by 11 at 2x).
+- **Nobody has listened to it yet.** All of this is measured or seen in pictures of the sound.
 
 ## FOR THE INTEGRATOR
 - **Existing notes:** find a note with `headsIn(col, grid.rowAt(t, div))`, never by equal time. The strict floor can differ by 1 ms from other tools: at 180 BPM written as 333.333333333333, beat 3 is 999, not 1000.

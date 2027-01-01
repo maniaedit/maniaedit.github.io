@@ -2,7 +2,7 @@
 import type { Note, TimingPoint } from '../core/types';
 import type { OsuDoc } from '../core/osu';
 import { effectivePoints, mostCommonBeatLength, type SnapGrid } from '../core/time';
-import { GRID, OSU } from '../core/numbers';
+import { GRID, OSU, RATE } from '../core/numbers';
 import type { Mark } from '../view/edit-draw';
 
 const placeOf = (n: Note): string => `${n.col}:${n.time}:${n.end}`;
@@ -127,6 +127,9 @@ export function clockText(ms: number, digits = 3): string {
   const main = `${sign}${Math.floor(v / 60_000)}:${String(Math.floor(v / 1000) % 60).padStart(2, '0')}`;
   return digits ? `${main}.${String(v % 1000).padStart(3, '0')}` : main;
 }
+
+/** 75 -> "0.75x" */
+export const rateText = (rate: number): string => `${(rate / RATE.one).toFixed(2)}x`;
 
 /**
  * What a typed time means, in ms: "1:23.456", "01:23:456" as lazer copies it, "83456" ms, "83.456" s. A number pad has

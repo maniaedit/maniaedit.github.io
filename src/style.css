@@ -49,6 +49,10 @@ h1, p { margin: 0; }
 .row button:disabled { opacity: .35; }
 .row.main { padding: 4px 4px; gap: 6px; height: 56px; }
 .row.main .go { flex-grow: 1.5; font-size: 14px; }
+/* the rate takes its place from PLAY alone */
+.split { flex: 1.5 1 0; min-width: 0; display: flex; gap: inherit; }
+.split #rateEdit { flex: 0 0 50px; font-size: 14px; }
+#work:not(.rated) #rateEdit { display: none; }
 .row.chips { height: 48px; padding: 4px 2px 0; }
 .chips button { background: none; border: 0; border-radius: 0; padding: 0 2px; overflow: visible; }
 .chips button:active, .chips button.down { background: none; }
@@ -56,13 +60,21 @@ h1, p { margin: 0; }
 .chips .on i { background: var(--c); color: #0d0f14; }
 .chips .on.far i { background: none; color: var(--c); border-style: dashed; opacity: .5; }
 .chips .down i { filter: brightness(1.3); }
-.row.set { height: 48px; padding: 4px 4px 0; gap: 6px; font-variant-numeric: tabular-nums; }
-.row.set > button { font-size: 12.5px; }
-#tick.on, #sv.on { background: #24417f; border-color: #4d8dff; }
-.stepper { flex: 1.5 1 0; min-width: 0; display: flex; align-items: stretch; box-shadow: inset 0 0 0 1px var(--edge); border-radius: 10px; background: var(--face); overflow: hidden; }
-.stepper button { flex: 0 0 44px; border: 0; border-radius: 0; font-size: 20px; background: none; }
-.stepper.off > * { opacity: .35; }
-#speed { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; line-height: 1.1; }
+/* 44 px for every thumb on a screen of 360 px, more on a wider one. SV comes and goes with its SPEED, and nothing else
+   in the row moves for it: in the place of SPEED the - of the rate reaches further to the left. */
+.row.set { --thumb: clamp(37px, min(44px + (100vw - 360px) * .175, 44px + (100vw - 360px) * .13), 60px); height: 48px; padding: 4px 4px 0; gap: 4px; font-variant-numeric: tabular-nums; }
+.row.set > button { flex: 0 0 var(--thumb); font-size: 12.5px; }
+#tick.on, #sv.on, #work.rated #rate, #rateEdit { background: #24417f; border-color: #4d8dff; }
+#work #rate.down, #work #rateEdit.down { background: #39415a; }
+.stepper { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; box-shadow: inset 0 0 0 1px var(--edge); border-radius: 10px; background: var(--face); overflow: hidden; }
+.stepper button { flex: 0 0 var(--thumb); border: 0; border-radius: 0; font-size: 20px; background: none; }
+.stepper .end { color: #59617a; }
+#work:not(.sv) .stepper.speed { display: none; }
+#work.sv .stepper.rate { flex: none; }
+/* ... but its sign stays where it is with SV, so that no thumb learns a place that is SPEED then */
+#work:not(.sv) #rateLess { flex: 1 1 0; text-align: right; padding-right: calc(var(--thumb) / 2 - .29em); }
+.stepper #rate { flex: 0 0 45px; border: solid var(--edge); border-width: 0 1px; font-size: 14px; }
+#speed { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; line-height: 1.1; }
 #speed small { font-size: 9px; font-weight: 400; color: var(--dim); }
 .inset { flex: none; height: var(--inset); }
 /* 48 px high in a bar of 44: the lowest px lie on the edge of what is below, where nothing answers */

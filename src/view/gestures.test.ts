@@ -322,6 +322,31 @@ describe('pinch', () => {
     expect(s.notes()).toEqual([]);
     expect(s.v.ppb).toBe(EDIT.zoom.start);
   });
+  it('at 0.5x it sets the zoom of that rate, up to the limits of that rate', () => {
+    const s = setup();
+    s.v.rate = 50;
+    const near: [number, number, number, number] = [110, 290, 270, 250];
+    const far: [number, number, number, number] = [110, 330, 270, 190];
+    slowly(s, near, far, 300);
+    expect(s.v.ppb / (EDIT.zoom.start * 2)).toBeCloseTo(span(far) / span(near), 5);
+    expect(s.v.base).toBe(s.v.ppb / 2);
+    const shown = s.v.base;
+    s.v.rate = 100;
+    expect(s.v.ppb).toBe(shown);
+    s.v.rate = 50;
+    for (let i = 0; i < 12; i++) slowly(s, near, far, 130);
+    expect(s.v.ppb).toBe(EDIT.zoom.max * 2);
+    for (let i = 0; i < 20; i++) slowly(s, far, near, 130);
+    expect(s.v.ppb).toBe(EDIT.zoom.min);
+    // 1.00x shows it half as large; a pinch there goes on without a jump
+    s.v.rate = 100;
+    expect(s.v.ppb).toBe(22);
+    slowly(s, far, near, 300);
+    expect(s.v.ppb).toBe(22);
+    slowly(s, near, far, 300);
+    expect(s.v.ppb / 22).toBeCloseTo(span(far) / span(near), 5);
+    expect(s.notes()).toEqual([]);
+  });
   it('50 times out and in again: the zoom and the place are the same', () => {
     let seed = 11;
     const r = (): number => ((seed = (seed * 48271) % 2147483647) % 80) / 10 - 4;

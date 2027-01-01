@@ -47,6 +47,8 @@ export const log = {
   play: new FrameStats(),
   plays: 0,
   seeks: 0,
+  /** other rates than 1.00x: changes while playing, and the longest the page stood still to make the first sound, ms */
+  rate: { changes: 0, ms: 0 },
   save: { ok: 0, failed: 0, ms: 0, buildMs: 0 },
   export: '-',
   downloads: 'asked',

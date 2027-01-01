@@ -10,7 +10,7 @@ export interface ScheduledTick {
 
 /**
  * Decides which tick sounds to hand to the audio clock now. Call it often (a timer is fine); each time it gives the
- * sounds of the next stretch, each exactly once. After play, seek, a new rate or resume, call `restart` and cancel
+ * sounds of the next stretch, each exactly once. After play, seek or resume, call `restart` and cancel
  * what was already handed over.
  */
 export class TickScheduler {
@@ -19,6 +19,14 @@ export class TickScheduler {
 
   restart(clock: SongClock, audioSec: number): void {
     this.done = clock.songTime(audioSec);
+  }
+
+  /**
+   * After `clock.setRate(rate, audioSec)`: the sounds due from `audioSec` on are given once more, at their new moments.
+   * Cancel those, and only those, that were handed over for it or later.
+   */
+  rateChanged(clock: SongClock, audioSec: number): void {
+    this.done = Math.min(this.done, clock.songTime(audioSec));
   }
 
   /** `timesIn(from, to)` lists the song times with from <= time < to, e.g. NoteIndex.headTimes. */

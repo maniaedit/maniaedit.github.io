@@ -109,13 +109,15 @@ export const SCROLL = {
 export const CLOCK = {
   /** sound starts this long after play is pressed, so the start is never late */
   startLeadSec: 0.05,
-  /** tick sounds are handed to the audio clock this far ahead */
-  tickAheadSec: 0.2,
+  /** tick sounds are handed to the audio clock this far ahead: a page that stands still for less loses none */
+  tickAheadSec: 0.5,
   /** a tick sound later than this is skipped instead of played late */
   tickLateSec: 0.02,
   /** smoothing of the audio clock: share of the error corrected per frame, and the error that is a real jump */
   smoothShare: 0.1,
   smoothJumpSec: 0.05,
+  /** changes of the rate the clock remembers: the picture is behind the sound by the wait for the earphones */
+  ratesKept: 64,
 } as const;
 
 export const HISTORY = {
@@ -157,4 +159,89 @@ export const STAR_COLORS = {
   light: '#ffd966',
   blendFrom: 9,
   textSpectrum: [[9, '#f6f05c'], [9.9, '#ff8068'], [10.6, '#ff4e6f'], [11.5, '#c645b8'], [12.4, '#6563de']],
+} as const;
+
+/** Playing a song slower or faster with its pitch kept (src/core/rate/). Rates are whole hundredths. ms are of real sound unless said otherwise. */
+export const RATE = {
+  min: 25,
+  max: 200,
+  step: 5,
+  one: 100,
+  /** length of a fade from one place of the song to another, and the shortest one where attacks are close together */
+  fadeMs: 8,
+  shortFadeMs: 2,
+  /** the sound before a fade that is compared too */
+  contextMs: 4,
+  /** an attack is heard at its moment or up to this much beside it, if that fits better; what such a shift costs */
+  attackSlackMs: 1.5,
+  attackSlackCost: 0.15,
+  /** an attack that comes this close to its moment without a fade is left alone */
+  attackNearMs: 0.5,
+  /** a fade is over this long before an attack; from an attack on nothing is touched for holdMs; a repeat starts no nearer to it than guardMs (of the song) */
+  beforeMs: 1,
+  holdMs: 14,
+  guardMs: 12,
+  /** jumps to another place, ms of the song, and how far the sound may get away from the clock between attacks */
+  jumpMs: { min: 6, max: 30 },
+  leadMs: 15,
+  /** this far from the clock it goes back to it, whatever there is in the way */
+  lostMs: 60,
+  /** the way to an attack may begin this much earlier, and so many places for that are compared */
+  approachMs: 120,
+  approachTries: 16,
+  fillTries: 4,
+  /** a repeat (slow rates) may come this much later if the wave fits better there, and so many places are compared */
+  repeatLateMs: 20,
+  repeatTries: 8,
+  /** ... or so much later than the sound should have left its place */
+  fillMs: 20,
+  /** cost of a jump to a louder place, per dB from freeDb on */
+  louderCost: 0.06,
+  /** the same counts for the high sounds alone, from this share of the whole on: else a hi-hat comes twice beside a bass */
+  edgeShare: 0.01,
+  freeDb: 1.5,
+  /** a louder piece begins as loud as the one before it, but no softer than leastGain, and gets louder by so many dB per ms; less than sameGain is not worth it */
+  louderDb: 0.1,
+  leastGain: 0.25,
+  sameGain: 0.9,
+  /** cost of a loud place, per dB: a fade is heard least where it is quiet */
+  loudCost: 0.008,
+  /** the plan of this much past sound stays, for a change of the rate that counts from a moment already made */
+  keepMs: 4000,
+  /** the first look for the best place is at every so many samples */
+  coarse: 8,
+} as const;
+
+/** Finding attacks in a song. */
+export const ATTACK = {
+  blockMs: 250,
+  /** the filters run this long before a block, and the block is looked at this far beyond its ends */
+  warmMs: 60,
+  marginMs: 60,
+  stepMs: 0.25,
+  /** split frequencies; for the bands between them: ms of sound taken as "now", and the rise in dB that is an attack */
+  splitHz: [150, 400, 1000, 2500, 6000],
+  nowMs: [12, 6, 4, 3, 2, 2],
+  riseDb: [5.6, 3.6, 3.2, 3.2, 3.2, 3.2],
+  /** share of that rise which is enough at slow rates */
+  slowShare: 0.6,
+  /** "before" is the loudest stretch of this time */
+  pastMs: 30,
+  /** bands from this one on: so much louder than in the last moment is an attack too */
+  suddenFrom: 4,
+  recentMs: 8,
+  suddenDb: 6,
+  suddenShare: 0.03,
+  /** a soft attack may begin this long before it is clearly one: where its band is so much louder than before */
+  softMs: 10,
+  beginDb: 2,
+  /** ... or where it stops to climb by this much a step, if it came out of something louder */
+  climb: 0.88,
+  /** its beginning is looked for in the bands that rise at least this share as much (in dB) as the one that rises most */
+  clearShare: 0.7,
+  /** the loudest one of this neighbourhood counts */
+  apartMs: 20,
+  /** energy that counts as nothing: of the whole sound around, and at all (-66 dBFS) */
+  shareOfAll: 0.003,
+  silence: 2.5e-7,
 } as const;

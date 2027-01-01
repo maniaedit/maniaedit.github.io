@@ -13,6 +13,8 @@ export class SongClock {
   private anchorMs = 0;
   private anchorSec = 0;
   private speed = 1;
+  /** the stretches before the last change of the rate: each counts from its `sec` on */
+  private before: { ms: number; sec: number; speed: number }[] = [];
   private offset = 0;
   /** where the picture last started from (play or seek); it never shows what lies before */
   private startMs = 0;
@@ -57,11 +59,18 @@ export class SongClock {
     return this.anchorSec;
   }
 
-  /** Changes the rate without a jump of the song. Returns the audio time from which the new rate counts. */
+  /**
+   * Changes the rate without a jump of the song, from `audioSec` on, which may lie a moment ahead: until then the old
+   * rate goes on. The picture follows when the sound of that moment is heard. Returns the audio time from which the
+   * new rate counts.
+   */
   setRate(rate: number, audioSec: number): number {
     if (!(rate > 0 && rate < Infinity)) throw new RangeError(`rate ${rate}`);
     if (this.running && audioSec > this.anchorSec) {
-      this.anchorMs = this.songTime(audioSec);
+      const ms = this.at(audioSec);
+      this.before.push({ ms: this.anchorMs, sec: this.anchorSec, speed: this.speed });
+      if (this.before.length > CLOCK.ratesKept) this.before.shift();
+      this.anchorMs = ms;
       this.anchorSec = audioSec;
     }
     this.speed = rate;
@@ -77,28 +86,47 @@ export class SongClock {
   private anchor(songMs: number, audioSec: number): void {
     this.anchorMs = songMs;
     this.anchorSec = audioSec;
+    this.before = [];
     this.startMs = songMs;
     this.shown = songMs;
+  }
+
+  /** The stretch of one rate that an audio time lies in; `late` = so many ms of real time earlier. */
+  private stretchAt(audioSec: number, late: number): { ms: number; sec: number; speed: number } {
+    let from = { ms: this.anchorMs, sec: this.anchorSec, speed: this.speed };
+    for (let i = this.before.length - 1; i >= 0 && (audioSec - from.sec) * 1000 < late; i--) from = this.before[i]!;
+    return from;
+  }
+  /** Song ms at an audio time while playing, also before the sound begins. */
+  private at(audioSec: number, late = 0): number {
+    const from = this.stretchAt(audioSec, late);
+    return from.ms + ((audioSec - from.sec) * 1000 - late) * from.speed;
   }
 
   /** Song ms the audio clock is at. Waits at the start until the sound is due. */
   songTime(audioSec: number): number {
     if (!this.running) return this.anchorMs;
-    return this.anchorMs + Math.max(0, audioSec - this.anchorSec) * 1000 * this.speed;
+    return Math.max(this.before[0]?.ms ?? this.anchorMs, this.at(audioSec));
   }
 
   /** Song ms to draw. Never goes back while playing, whatever the audio clock reports. */
   viewTime(audioSec: number): number {
     if (!this.running) return this.anchorMs;
     // the offset is real time, so at another rate it is worth a different stretch of song
-    const t = this.anchorMs + ((audioSec - this.anchorSec) * 1000 - this.offset) * this.speed;
-    this.shown = Math.max(this.shown, t);
+    this.shown = Math.max(this.shown, this.at(audioSec, this.offset));
     return this.shown;
+  }
+
+  /** The rate the picture moves at: a new one counts there when its sound is heard. */
+  viewRate(audioSec: number): number {
+    return this.running ? this.stretchAt(audioSec, this.offset).speed : this.speed;
   }
 
   /** Audio second at which a song time is due. Only meaningful while playing. */
   audioTimeOf(songMs: number): number {
-    return this.anchorSec + (songMs - this.anchorMs) / 1000 / this.speed;
+    let from = { ms: this.anchorMs, sec: this.anchorSec, speed: this.speed };
+    for (let i = this.before.length - 1; i >= 0 && songMs < from.ms; i--) from = this.before[i]!;
+    return from.sec + (songMs - from.ms) / 1000 / from.speed;
   }
 
   /**

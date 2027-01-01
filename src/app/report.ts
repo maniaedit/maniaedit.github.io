@@ -3,6 +3,7 @@ import { TEXT } from '../data/text.ko';
 import { $ } from '../view/dom';
 import { reword } from '../view/look';
 import { envLine, type FrameStats, log } from './log';
+import { rateText } from './notes';
 import { prefs } from './prefs';
 import type { Song } from './song';
 import type { Work } from './work';
@@ -43,6 +44,7 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
   const a = log.audio;
   out.push(a ? `audio ${a.state} · start ${a.startMs} ms · peak ${a.peak.toFixed(3)} · latency ${a.output} later ${a.later ?? '-'} buffer ${a.base} ms` : 'audio -');
   if (a) out.push(`output ${a.awakeMs ? `awake for ${(a.awakeMs / 1000).toFixed(1)} s` : 'ASLEEP'} at PLAY · settled in ${a.coldMs} ms`);
+  out.push(`rate ${rateText(work.rate)} · changes ${log.rate.changes} · longest ${Math.round(log.rate.ms)} ms`);
   out.push(`wait ${prefs.wait} ms · volume ${prefs.master} ${prefs.music} ${prefs.effect} · SV ${prefs.sv ? prefs.speed : 'off'}`);
   out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · plays ${log.plays} · seeks ${log.seeks}`);
   out.push(`edits +${t.added} (LN ${t.long}) -${t.deleted} · undo ${t.undos} redo ${t.redos} · touches ${t.touches}`);

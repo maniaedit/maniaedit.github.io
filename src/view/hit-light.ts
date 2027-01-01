@@ -1,4 +1,5 @@
 /** What lights up on the line while a chart plays: the flash of a hit, the glow of a held note, the light in the lane. */
+import { RATE } from '../core/numbers';
 import type { NoteIndex } from '../core/time';
 import { COLOR, PLAY } from '../data/config';
 import type { Paint } from './paint';
@@ -25,12 +26,12 @@ export interface Lit {
   holding: Uint8Array;
 }
 
-/** What was hit just now. Nothing before `since` counts: playing began there, so it was never heard. */
-export function litAt(notes: NoteIndex, lanes: number, now: number, since: number): Lit {
+/** What was hit in the last `ms` of the song. Nothing before `since` counts: playing began there, so it was never heard. */
+export function litAt(notes: NoteIndex, lanes: number, now: number, since: number, ms: number): Lit {
   const head = new Float64Array(lanes).fill(-Infinity);
   const tail = new Float64Array(lanes).fill(-Infinity);
   const holding = new Uint8Array(lanes);
-  for (const n of notes.visible(now - Math.max(PLAY.hitMs, PLAY.laneMs), now)) {
+  for (const n of notes.visible(now - ms, now)) {
     if (n.time >= since) head[n.col] = Math.max(head[n.col]!, n.time);
     if (n.end === null) continue;
     if (n.end > now) holding[n.col] = 1;
@@ -46,15 +47,18 @@ export class HitLight {
   private lit: Lit | null = null;
   private now = 0;
   private lineY = 0;
+  /** song ms in a real ms: everything lasts as long at any rate */
+  private pace = 1;
 
   constructor(private readonly p: Paint) {}
 
-  /** Call before drawing. `still`: the picture waits for the sound, or is being moved by hand: nothing is lit. */
-  look(notes: NoteIndex, lanes: number, lineY: number, now: number, since: number, still: boolean): void {
+  /** Call before drawing. `still`: the picture waits for the sound, or is being moved by hand: nothing is lit. `rate` in hundredths. */
+  look(notes: NoteIndex, lanes: number, lineY: number, now: number, since: number, still: boolean, rate: number): void {
     this.build(lanes, lineY);
     this.now = now;
     this.lineY = lineY;
-    this.lit = still ? null : litAt(notes, lanes, now, since);
+    this.pace = rate / RATE.one;
+    this.lit = still ? null : litAt(notes, lanes, now, since, Math.max(PLAY.hitMs, PLAY.laneMs) * this.pace);
   }
 
   get moving(): boolean {
@@ -95,12 +99,12 @@ export class HitLight {
 
   /** Under the notes. */
   beams(): void {
-    const { p, lit, now } = this;
+    const { p, lit, now, pace } = this;
     if (!lit) return;
     const { ctx } = p;
     const laneW = p.W / this.beam.length;
     this.beam.forEach((b, l) => {
-      const light = lit.holding[l] ? 1 : 1 - (now - Math.max(lit.head[l]!, lit.tail[l]!)) / PLAY.laneMs;
+      const light = lit.holding[l] ? 1 : 1 - (now - Math.max(lit.head[l]!, lit.tail[l]!)) / (PLAY.laneMs * pace);
       if (light <= 0) return;
       ctx.globalAlpha = light;
       ctx.drawImage(b, p.px(l * laneW), p.px(this.lineY) - b.height);
@@ -110,16 +114,16 @@ export class HitLight {
 
   /** Over the notes. */
   flashes(): void {
-    const { p, lit, now } = this;
+    const { p, lit, now, pace } = this;
     if (!lit) return;
     const { ctx } = p;
     const laneW = p.W / this.glow.length;
     const mid = p.px(this.lineY);
     this.glow.forEach((g, l) => {
-      const hit = 1 - (now - lit.head[l]!) / PLAY.hitMs;
-      const out = (1 - (now - lit.tail[l]!) / PLAY.releaseMs) * 0.6;
+      const hit = 1 - (now - lit.head[l]!) / (PLAY.hitMs * pace);
+      const out = (1 - (now - lit.tail[l]!) / (PLAY.releaseMs * pace)) * 0.6;
       // a held note keeps glowing, with a slow beat so it does not look frozen
-      const hold = lit.holding[l] ? 0.55 + 0.15 * Math.sin(now / 45) : 0;
+      const hold = lit.holding[l] ? 0.55 + 0.15 * Math.sin(now / (45 * pace)) : 0;
       const a = Math.min(1, Math.max(hit, out, hold));
       if (a <= 0) return;
       const h = Math.round(g.height * (0.75 + 0.45 * (1 - Math.max(0, hit))));

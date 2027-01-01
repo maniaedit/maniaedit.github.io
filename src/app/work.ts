@@ -1,11 +1,12 @@
 /** The work screen: EDIT and PLAY share the strip and the canvas. */
 import type { Divisor } from '../core/time';
 import { readEntry } from '../core/zip';
-import { GRID } from '../core/numbers';
+import { GRID, RATE } from '../core/numbers';
 import { EDIT, PLAY, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
-import { $, BACK, el, eventTime, press as pressAnywhere } from '../view/dom';
+import { $, type Act, BACK, el, eventTime, press as pressAnywhere, pressAndLift, type Repeat } from '../view/dom';
 import { EditDrawer } from '../view/edit-draw';
+import { clamp, type EditView } from '../view/edit-view';
 import { Gestures } from '../view/gestures';
 import { HitLight } from '../view/hit-light';
 import { Paint } from '../view/paint';
@@ -13,9 +14,10 @@ import { type PlayChart, PlayDrawer } from '../view/play-draw';
 import { Strip } from '../view/strip';
 import { audio, soundType } from './audio';
 import { log } from './log';
-import { clockText } from './notes';
+import { clockText, rateText } from './notes';
 import { Player } from './player';
 import { prefs, setPrefs } from './prefs';
+import { warmUp } from './song-sound';
 import type { OpenChart, Song } from './song';
 
 interface Current {
@@ -35,13 +37,19 @@ export class Work {
   private readonly strip: Strip;
   cur: Current | null = null;
   player: Player | null = null;
+  /** PLAY's, in hundredths. It lasts until the page is closed and is in no file. */
+  rate: number = RATE.one;
+  /** the one that a tap on its value left for 1.00x, and that the next tap brings back */
+  private rateBefore: number = RATE.one;
   private playChart: PlayChart | null = null;
   /** where PLAY was pressed */
   private startLine = 0;
   private sound: { song: Song; index: number; buffer: AudioBuffer | null; ready: Promise<AudioBuffer | null>; settled: boolean } | null = null;
   private starting = 0;
-  /** No footer button near x acts before `until`; none at all when playing ended by itself, nor a touch on the chart. */
-  private quiet: { until: number; x: number | null } = { until: 0, x: null };
+  /** No footer button acts before `all` (playing ended by itself), and none near x before `until`. */
+  private quiet = { all: 0, until: 0, x: NaN };
+  /** The last step of a - or +: the top edge of the buttons below it is no aim of a thumb that taps there. */
+  private stepped = { at: -Infinity, x: NaN };
   private pressX: number | null = null;
   /** The chart answers no finger that lands before this, nor one that lands beside a finger it did not answer. */
   private chartQuiet = 0;
@@ -103,18 +111,32 @@ export class Work {
     $('tick').textContent = TEXT.tick;
     $('sv').textContent = TEXT.sv;
     // The two footers lie in the same place: right after they changed, a press there was meant for the other one.
-    const press: typeof pressAnywhere = (b, act, repeat) =>
-      pressAnywhere(b, (at, x, again) => {
-        const { until, x: near } = this.quiet;
-        if (at < until && (near === null || Math.abs(x - near) < PLAY.guardPx)) return;
-        this.pressX = x;
-        act(at, x, again);
+    // Whoever goes on tapping has not seen it yet, so each such press counts as the first one again.
+    const unless = (act: Act): Act => (at, x, again, y) => {
+      const { quiet } = this;
+      if (at < quiet.all || (at < quiet.until && Math.abs(x - quiet.x) < PLAY.guardPx)) {
+        if (!again) Object.assign(quiet, { until: at + PLAY.guardMs, x });
+        return;
+      }
+      this.pressX = x;
+      act(at, x, again, y);
+    };
+    const press = (b: HTMLElement, act: Act, repeat?: Repeat): void => pressAnywhere(b, unless(act), repeat);
+    const step = (b: HTMLElement, act: (again: boolean) => void, repeat: Repeat): void =>
+      press(b, (at, x, again) => {
+        this.stepped = { at, x };
+        act(again);
       }, repeat);
+    const stop = (where: 'here' | 'back'): Act => (at, x, _again, y) => {
+      const { stepped } = this;
+      if (at - stepped.at < PLAY.edgeMs && y < PLAY.edgePx && Math.abs(x - stepped.x) < PLAY.guardPx) return;
+      this.stop(where);
+    };
     press($('undo'), () => this.travel(false));
     press($('redo'), () => this.travel(true));
     press($('play'), () => void this.play());
-    press($('stopBack'), () => this.stop('back'));
-    press($('stopHere'), () => this.stop('here'));
+    press($('stopBack'), stop('back'));
+    press($('stopHere'), stop('here'));
     for (const div of EDIT.snaps) {
       const b = el('button');
       b.dataset.snap = String(div);
@@ -128,21 +150,52 @@ export class Work {
       this.player?.setTick(prefs.tick);
       this.showSettings();
     });
-    const { repeatMs: everyMs, repeatAfterMs: afterMs, step } = PLAY.speed;
-    const speed = (d: number) => (_at: number, _x: number, again: boolean): void => {
+    const { repeatMs, repeatAfterMs: afterMs, step: tenth } = PLAY.speed;
+    const speed = (d: number) => (again: boolean): void => {
       const whole = d > 0 ? Math.floor(prefs.speed) + 1 : Math.ceil(prefs.speed) - 1;
       setPrefs({ speed: again ? whole : prefs.speed + d });
       this.showSettings();
       this.invalidate();
     };
-    press($('slower'), speed(-step), { afterMs, everyMs });
-    press($('faster'), speed(step), { afterMs, everyMs });
+    step($('slower'), speed(-tenth), { afterMs, everyMs: () => repeatMs });
+    step($('faster'), speed(tenth), { afterMs, everyMs: () => repeatMs });
+    for (const [id, name, d] of [['rateLess', '−', -RATE.step], ['rateMore', '+', RATE.step]] as const) {
+      $(id).setAttribute('aria-label', `${TEXT.rate} ${name}`);
+      step($(id), () => this.setRate(this.rate + d), { afterMs, everyMs: () => (PLAY.rate.restAt.includes(this.rate) ? PLAY.rate.restMs : repeatMs) });
+    }
+    // The value: 1.00x, and back again. In EDIT it is there only when it is not 1.00x, and PLAY takes its place then.
+    for (const id of ['rate', 'rateEdit']) pressAndLift($(id), unless((_at, x) => this.toggleRate(x)));
     press($('sv'), () => {
       setPrefs({ sv: !prefs.sv });
       this.showSettings();
       this.invalidate();
     });
     this.showSettings();
+  }
+
+  private setRate(rate: number): void {
+    const to = clamp(rate, RATE.min, RATE.max);
+    if (to === this.rate) return;
+    this.rate = to;
+    if (this.player) this.player.setRate(to);
+    else if (this.cur) this.cur.open.view.rate = to;
+    this.showSettings();
+    this.invalidate();
+  }
+  private toggleRate(x: number): void {
+    if (!this.player) {
+      const { gestures } = this.cur!;
+      if (gestures.dragging) return; // as with a pinch: no zoom under a long note that is being dragged
+      gestures.cancelAll();
+      Object.assign(this.quiet, { until: performance.now() + PLAY.guardMs, x });
+    }
+    const { rate } = this;
+    this.setRate(rate === RATE.one ? this.rateBefore : RATE.one);
+    if (rate !== RATE.one) this.rateBefore = rate;
+  }
+  /** SPEED as the scroll with SV takes it. As in lazer, a note is as long on its way at any rate. */
+  private scrollSpeed(view: EditView): number {
+    return prefs.speed / (view.rate / RATE.one);
   }
 
   /** The wait was changed, maybe while playing: the picture moves, the sound goes on. */
@@ -156,8 +209,11 @@ export class Work {
     $('speed').innerHTML = '';
     $('speed').append(prefs.speed.toFixed(1), el('small', '', TEXT.speed));
     // SPEED belongs to the scroll with SV; without it the zoom of EDIT counts
-    $('speed').parentElement!.classList.toggle('off', !prefs.sv);
-    for (const id of ['slower', 'faster']) $<HTMLButtonElement>(id).disabled = !prefs.sv;
+    this.root.classList.toggle('sv', prefs.sv);
+    $('rate').textContent = $('rateEdit').textContent = rateText(this.rate);
+    this.root.classList.toggle('rated', this.rate !== RATE.one);
+    $('rateLess').classList.toggle('end', this.rate === RATE.min);
+    $('rateMore').classList.toggle('end', this.rate === RATE.max);
   }
   private setSnap(div: Divisor): void {
     setPrefs({ div });
@@ -267,11 +323,12 @@ export class Work {
         drawer.refusedAt = performance.now();
         this.invalidate();
       },
-      zoomed: () => setPrefs({ ppb: open.view.ppb }),
+      zoomed: () => setPrefs({ ppb: open.view.base }),
     });
     const drawer = new EditDrawer(this.paint, open.view, gestures, open.marks, open.measureAt);
     this.cur = { song, index, open, gestures, drawer };
-    open.view.ppb = prefs.ppb;
+    open.view.base = prefs.ppb;
+    open.view.rate = this.rate;
     open.view.div = prefs.div;
     open.view.jump(time ?? open.view.line);
     this.strip.src = {
@@ -282,7 +339,7 @@ export class Work {
       reds: open.grid.sections.map(s => s.time),
       range: () => {
         const v = open.view;
-        if (this.playChart && prefs.sv) return this.playDrawer.range(this.playChart, this.now(), prefs.speed, v.lineY);
+        if (this.playChart && prefs.sv) return this.playDrawer.range(this.playChart, this.now(), this.scrollSpeed(v), v.lineY);
         return { from: v.timeAtY(v.H), to: v.timeAtY(0) };
       },
       now: () => (this.player ? this.now() : open.view.view),
@@ -335,6 +392,7 @@ export class Work {
           await new Promise(r => setTimeout(r, 30)); // the screen comes first
           bytes = readEntry(entry);
           state.buffer = await audio.decode(bytes);
+          void warmUp(state.buffer);
         } catch (e) {
           log.error('decode', e);
         }
@@ -367,16 +425,16 @@ export class Work {
     const { sound } = this;
     this.mark($('mute'), sound?.settled && !sound.buffer ? TEXT.noSound : '');
   }
-  /** In PLAY, in the place of buttons that only EDIT has: this playback goes without sound, or the picture waits for it. */
+  /** In PLAY, in the place of buttons that only EDIT has: this playback goes without sound, the picture waits for it, or the rate, which a thumb on its - may hide. */
   private showStatus(): void {
     const { player } = this;
-    const text = !player ? '' : audio.silent && this.sound?.buffer ? TEXT.noSound : player.waiting && prefs.wait ? TEXT.waiting : '';
+    const text = !player ? '' : audio.silent && this.sound?.buffer ? TEXT.noSound : player.waiting && prefs.wait ? TEXT.waiting : this.rate === RATE.one ? '' : rateText(this.rate);
     if ($('status').textContent !== text) $('status').textContent = text;
   }
 
   // ---- playing ----
   private setMode(play: boolean): void {
-    if (this.root.classList.contains('play') !== play) this.quiet = { until: performance.now() + PLAY.guardMs, x: this.pressX };
+    if (this.root.classList.contains('play') !== play) this.quiet = this.pressX === null ? { all: performance.now() + PLAY.guardMs, until: 0, x: NaN } : { all: 0, until: performance.now() + PLAY.guardMs, x: this.pressX };
     this.root.classList.toggle('play', play);
     $('play').textContent = TEXT.play;
     this.showStatus();
@@ -428,7 +486,7 @@ export class Work {
     this.startLine = view.line;
     this.playChart = cur.open.playChart();
     // a note on the start line may be written a ms before it: start just ahead of it
-    this.player = new Player(buffer, this.playChart.notes, Math.floor(this.startLine) - PLAY.startEarlyMs, this.startLine, prefs.wait, prefs.tick, () => this.ended('here'), () => {
+    this.player = new Player(buffer, this.playChart.notes, Math.floor(this.startLine) - PLAY.startEarlyMs, this.startLine, prefs.wait, this.rate, prefs.tick, () => this.ended('here'), () => {
       if (log.audio) log.audio.state = 'running late';
     });
     this.playTime = this.startLine;
@@ -451,6 +509,7 @@ export class Work {
     player.stop();
     this.player = null;
     this.playChart = null;
+    cur.open.view.rate = this.rate; // the picture may not have got there yet
     // what was on the screen last is what stays there
     cur.open.view.rest(where === 'here' ? this.playTime : this.startLine);
     this.setMode(false);
@@ -499,13 +558,14 @@ export class Work {
       const { player, playChart, light } = this;
       const { view } = cur.open;
       const now = (this.playTime = player.time(t));
-      light.look(playChart.notes, playChart.lanes, view.lineY, now, player.since, player.still);
-      if (prefs.sv) this.playDrawer.draw(playChart, now, player.waiting ? player.since : now, prefs.speed, view.lineY, light);
+      view.rate = player.shownRate;
+      light.look(playChart.notes, playChart.lanes, view.lineY, now, player.since, player.still, view.rate);
+      if (prefs.sv) this.playDrawer.draw(playChart, now, player.waiting ? player.since : now, this.scrollSpeed(view), view.lineY, light);
       else {
         view.view = now;
         cur.drawer.draw(light);
       }
-      if (now > cur.open.endTime + PLAY.endMs && !this.player.scrubbing) {
+      if (now > cur.open.endTime + PLAY.endMs * (view.rate / RATE.one) && !this.player.scrubbing) {
         this.ended('back'); // whoever checks the last section wants to go on there
         return;
       }
@@ -547,6 +607,8 @@ export class Work {
       time: this.player ? this.now() : v?.view,
       line: v?.line,
       ppb: v?.ppb,
+      base: v?.base,
+      rate: this.rate,
       div: v?.div,
       rows: v?.divIn(v.grid.sectionAt(v.view).index),
       beat: v?.beat,

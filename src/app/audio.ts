@@ -1,8 +1,10 @@
 /** The only place that touches Web Audio: the song, the tick sounds, the small sounds of editing. */
+import { RATE } from '../core/numbers';
 import { PLAY, SOUND, SOUND_OUT, type SoundName, WAIT } from '../data/config';
 import { gainOf, limiterCurve, Steady } from './levels';
 import { log } from './log';
 import { prefs, type Volume } from './prefs';
+import { SongSound } from './song-sound';
 
 const pause = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
@@ -21,7 +23,7 @@ interface Out {
 export class Audio {
   ctx: AudioContext | null = null;
   private out: Out | null = null;
-  private source: AudioBufferSourceNode | null = null;
+  private song: SongSound | null = null;
   private click: AudioBuffer | null = null;
   private ticks: { node: AudioBufferSourceNode; when: number }[] = [];
   /** the audio clock does not run: songs play silently on the page's clock */
@@ -155,21 +157,23 @@ export class Audio {
     return this.ctx.decodeAudioData(bytes.slice().buffer);
   }
 
-  start(buffer: AudioBuffer, when: number, from: number): void {
+  /** The song is at second `from` at second `when` of `now()`. `rate` in hundredths: 75 is 0.75x, with the same pitch. */
+  start(buffer: AudioBuffer, when: number, from: number, rate: number = RATE.one): void {
     this.stop();
     if (!this.ctx || !this.out || this.silent || from >= buffer.duration) return;
-    const node = this.ctx.createBufferSource();
-    node.buffer = buffer;
-    node.connect(this.out.music);
-    node.start(when, from);
-    this.source = node;
+    this.song = new SongSound(this.ctx, this.out.music, buffer);
+    this.song.start(when, from, rate);
+  }
+  /**
+   * Another rate for the song that plays, without a gap. Returns the second of `now()` from which it counts: a moment
+   * later than now, or now if no song plays. Ticks that are due after it have to be taken back: `cancelTicks(second)`.
+   */
+  setRate(rate: number): number {
+    return this.song?.setRate(rate) ?? this.now();
   }
   stop(): void {
-    try {
-      this.source?.stop();
-    } catch { /* it had not started */ }
-    this.source?.disconnect();
-    this.source = null;
+    this.song?.stop();
+    this.song = null;
     this.cancelTicks();
   }
 
@@ -190,14 +194,16 @@ export class Audio {
     this.ticks = this.ticks.filter(t => t.when > ctx.currentTime - 0.1);
     this.ticks.push({ node, when });
   }
-  cancelTicks(): void {
-    for (const { node } of this.ticks) {
+  /** Takes back the ticks that are due at `from` or later. */
+  cancelTicks(from = -Infinity): void {
+    for (const { node, when } of this.ticks) {
+      if (when < from) continue;
       try {
         node.stop();
       } catch { /* over already */ }
       node.disconnect();
     }
-    this.ticks = [];
+    this.ticks = this.ticks.filter(t => t.when < from);
   }
 
   /** Loudest sample going out right now: tells whether there is sound at all. */
