@@ -2,15 +2,11 @@
 import { PLAY, VOLUME, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import { $, el, press } from '../view/dom';
-import { face } from '../view/look';
+import { ICON, tile } from '../view/look';
 import { Slider } from '../view/slider';
 import { audio } from './audio';
 import { stepWait } from './levels';
 import { prefs, setPrefs, type Volume } from './prefs';
-
-const ICON = (wave: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="${wave}"/></svg>`;
-const LOUD = ICON('M15 9a4.200 4.200 0 0 1 0 6M17.500 6.300a8 8 0 0 1 0 11.400');
-const MUTE = ICON('M15.500 9.500l5 5M20.500 9.500l-5 5');
 
 export class SoundPanel {
   private readonly root = $('sound');
@@ -24,29 +20,32 @@ export class SoundPanel {
     const levels = el('div', 'levels');
     this.root.append(el('div', 'shade'), levels);
     for (const v of ['master', 'music', 'effect'] as const) {
-      const row = el('div', `level panel ${v}`);
+      const row = el('div', 'dial level');
       const value = el('strong');
       const slider = new Slider(TEXT[v], { min: 0, max: VOLUME.max, step: 1, get: () => prefs[v], set: n => this.setVolume(v, n) });
-      row.append(el('b', '', TEXT[v]), slider.root, value);
+      row.append(this.named(TEXT[v], value), slider.root);
       levels.append(row);
       this.rows.push({ v, slider, value });
     }
     this.wait = new Slider(TEXT.wait, { ...WAIT, get: () => prefs.wait, set: ms => this.setWait(ms) });
-    const head = el('div', 'head');
-    head.append(el('b', '', TEXT.wait), this.waitValue);
-    const line = el('div', 'line');
-    const step = (text: string, d: 1 | -1): HTMLElement => {
-      const b = el('button', '', text);
-      b.setAttribute('aria-label', `${TEXT.wait} ${text}`);
+    const step = (icon: string, d: 1 | -1): HTMLElement => {
+      const b = el('button', 'step');
+      b.innerHTML = icon;
+      b.setAttribute('aria-label', `${TEXT.wait} ${d > 0 ? '+' : '−'}`);
       press(b, () => this.setWait(stepWait(prefs.wait, d)), { afterMs: PLAY.speed.repeatAfterMs, everyMs: () => PLAY.speed.repeatMs });
       return b;
     };
-    line.append(step('−', -1), this.wait.root, step('+', 1));
-    const row = el('div', 'number panel');
-    row.append(head, line);
+    const row = el('div', 'dial wait');
+    row.append(this.named(TEXT.wait, this.waitValue), step(ICON.minus, -1), this.wait.root, step(ICON.plus, 1));
     levels.append(row);
-    for (const b of document.querySelectorAll<HTMLElement>('.fb[data-sound]')) face(b, '', TEXT.sound);
+    for (const b of document.querySelectorAll<HTMLElement>('.tile[data-sound]')) tile(b, '', TEXT.sound);
     this.refresh();
+  }
+
+  private named(name: string, value: HTMLElement): HTMLElement {
+    const e = el('div', 'val');
+    e.append(el('b', '', name), value);
+    return e;
   }
 
   get open(): boolean {
@@ -87,7 +86,7 @@ export class SoundPanel {
     this.wait.show();
     this.waitValue.replaceChildren(`${prefs.wait} `, el('small', '', 'ms'));
     for (const b of document.querySelectorAll('[data-sound]')) {
-      const icon = prefs.master ? LOUD : MUTE;
+      const icon = prefs.master ? ICON.loud : ICON.mute;
       if (b.getAttribute('data-sound') !== (prefs.master ? 'loud' : 'mute')) (b.querySelector('.icon-of') ?? b).innerHTML = icon;
       b.setAttribute('data-sound', prefs.master ? 'loud' : 'mute');
       b.setAttribute('aria-expanded', String(this.open));

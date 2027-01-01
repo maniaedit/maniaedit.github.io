@@ -1,7 +1,7 @@
 /**
- * The background pictures of the open song. They come later than the song, each decoded by itself and away from the
- * main thread; a song without a picture, or with a broken one, is a normal case. The canvases they are drawn on are the
- * only place that holds them.
+ * The pictures of songs. That of the open song comes later than the song, decoded away from the main thread; a song
+ * without one, or with a broken one, is a normal case. Of each there are three: a sharp one for the cover, a small one
+ * for its row on the first screen, and a blurred one that lies behind everything.
  */
 import type { ZipEntry } from '../core/zip';
 import { PICTURE } from '../data/config';
@@ -9,106 +9,147 @@ import { fit, type ImageFile, imageFile, type Shape } from './image-file';
 import { log } from './log';
 import type { Song } from './song';
 
-interface Found {
-  entry: ZipEntry;
-  /** data URL of the small one */
+/** What is kept of a picture. */
+export interface Picture {
+  /** data URL */
   small: string;
+  /** null when the browser could not make one */
+  cover: Blob | null;
+  /** the cover was made anew: none was kept, or a broken one */
+  fresh: boolean;
 }
 
-interface Decoded {
-  bitmap: ImageBitmap;
-  file: ImageFile;
+/**
+ * The sharp picture on a cover. Until it is there, and when there is none, one sees what is behind it.
+ * `canvas.dataset.picture` says how it is: missing = not known yet, 'here' or 'none'.
+ */
+export class Sharp {
+  readonly canvas = document.createElement('canvas');
+  /** whose it is */
+  private of = '';
+
+  /** Of another song: what was there goes at once. */
+  turnTo(of: string): void {
+    if (of === this.of) return;
+    this.of = of;
+    clear(this.canvas);
+    delete this.canvas.dataset.picture;
+  }
+  /** Comes too late when it has been turned to another song since. */
+  put(of: string, bitmap: ImageBitmap | null): void {
+    if (of !== this.of) return;
+    if (bitmap) draw(this.canvas, bitmap, bitmap.width, bitmap.height);
+    this.canvas.dataset.picture = bitmap ? 'here' : 'none';
+  }
 }
 
 export class Pictures {
+  /** of the open song */
+  readonly sharp = new Sharp();
   private song: Song | null = null;
-  /** the first picture of the set that can be shown */
-  private found: Promise<Found | null> = Promise.resolve(null);
-  /** the picture on each canvas; the object is a new one with every show() */
-  private readonly canvases = new Map<HTMLCanvasElement, { entry: ZipEntry | null }>();
+  /** of the open song; null = there is none that can be shown */
+  made: Promise<Picture | null> = Promise.resolve(null);
   /** the last one asked for */
-  private decoding: Promise<Decoded | null> = Promise.resolve(null);
+  private decoding: Promise<unknown> = Promise.resolve();
 
-  /** Lets go of the pictures of the song before. Gives the small picture as a data URL, null when there is none. */
-  open(song: Song): Promise<string | null> {
+  /** Lets go of the picture of the song before. `kept` = the sharp one from the last time, which spares the large one in the file. */
+  open(song: Song, kept: () => Promise<Blob | null>): Promise<Picture | null> {
     this.song = song;
-    for (const canvas of this.canvases.keys()) {
-      clear(canvas);
-      delete canvas.dataset.picture;
-    }
-    this.canvases.clear();
+    this.sharp.turnTo(song.key);
     log.picture = '-';
-    this.found = this.first(song).catch(e => (log.error('picture', e), null));
-    return this.small;
-  }
-  /** The one for the first screen, of the open song. */
-  get small(): Promise<string | null> {
-    return this.found.then(f => f?.small ?? null);
+    return (this.made = this.make(song, kept).catch(e => (log.error('picture', e), null)));
   }
 
-  private async first(song: Song): Promise<Found | null> {
+  private async make(song: Song, kept: () => Promise<Blob | null>): Promise<Picture | null> {
     await new Promise(r => setTimeout(r)); // the song goes on the screen before
     const t0 = performance.now();
+    const old = await kept();
+    const again = old && (await bitmapOf(old));
+    if (again) return this.take(song, again, `kept ${again.width}x${again.height}`, t0, old);
     // lazer does not see difficulties in folders
     const charts = [...song.difficulties].sort((a, b) => Number(a.nested) - Number(b.nested));
     for (const entry of new Set(charts.flatMap(d => d.background ?? []))) {
+      const found = await this.decode(song, entry);
+      if (found) return this.take(song, found.bitmap, `${found.file.type} ${found.file.width}x${found.file.height} ${(entry.size / 1048576).toFixed(1)} MB`, t0);
       if (this.song !== song) return null;
-      const picture = await this.decode(entry, PICTURE.small, () => this.song === song);
-      if (!picture) continue;
-      const small = dataUrl(picture.bitmap);
-      const { type, width, height } = picture.file;
-      if (this.song === song) log.picture = `${type} ${width}x${height} ${(entry.size / 1048576).toFixed(1)} MB · ${Math.round(performance.now() - t0)} ms`;
-      return { entry, small };
     }
+    this.sharp.put(song.key, null);
     return null;
   }
-
-  /**
-   * Puts the picture of a difficulty on a canvas, or without `index` the one of the whole set. CSS does the rest
-   * (`object-fit: cover`). What was there stays until then. `canvas.dataset.picture` says how it is: missing = not known
-   * yet, 'here', or 'none' = the screen shows its own. The last call for a canvas counts.
-   */
-  async show(canvas: HTMLCanvasElement, index?: number): Promise<void> {
-    const turn = { entry: this.canvases.get(canvas)?.entry ?? null };
-    this.canvases.set(canvas, turn);
-    const over = (): boolean => this.canvases.get(canvas) !== turn;
-    const entry = (index === undefined ? (await this.found)?.entry : this.song?.difficulties.find(d => d.entry.index === index)?.background) ?? null;
-    if (over() || (entry && entry === turn.entry)) return;
-    const bitmap = entry && (await this.decode(entry, PICTURE.large, () => !over()))?.bitmap;
-    if (!over()) {
-      turn.entry = bitmap ? entry : null;
-      if (bitmap) draw(canvas, bitmap);
-      else clear(canvas);
-      canvas.dataset.picture = bitmap ? 'here' : 'none';
-    }
-    bitmap?.close();
+  /** Shows it and makes what is kept of it. */
+  private async take(song: Song, bitmap: ImageBitmap, what: string, t0: number, kept: Blob | null = null): Promise<Picture> {
+    const canvas = document.createElement('canvas');
+    const { x, y, w, h, width, height } = fit(bitmap, PICTURE.small);
+    draw(canvas, bitmap, width, height, [x, y, w, h]);
+    const small = canvas.toDataURL('image/jpeg', PICTURE.quality);
+    if (!kept) draw(canvas, bitmap, bitmap.width, bitmap.height);
+    this.sharp.put(song.key, bitmap);
+    bitmap.close();
+    const cover = kept ?? (await new Promise<Blob | null>(r => canvas.toBlob(r, 'image/jpeg', PICTURE.quality)));
+    clear(canvas);
+    if (this.song === song) log.picture = `${what} · ${Math.round(performance.now() - t0)} ms`;
+    return { small, cover, fresh: !kept };
   }
 
-  /** One after another, for a large one takes over 100 MB meanwhile, and only while it is still `wanted`. */
-  private decode(entry: ZipEntry, shape: Shape, wanted: () => boolean): Promise<Decoded | null> {
-    return (this.decoding = this.decoding.then(() => (wanted() ? decode(entry, shape) : null)));
+  /** One after another, for a large one takes over 100 MB meanwhile, and only while its song is open. */
+  private decode(song: Song, entry: ZipEntry): Promise<{ bitmap: ImageBitmap; file: ImageFile } | null> {
+    const next = this.decoding.then(() => (this.song === song ? decode(entry, PICTURE.cover) : null));
+    this.decoding = next;
+    return next;
   }
 }
 
 function clear(canvas: HTMLCanvasElement): void {
   canvas.width = canvas.height = 0; // gives its memory back
 }
-function draw(canvas: HTMLCanvasElement, bitmap: ImageBitmap): void {
-  canvas.width = bitmap.width;
-  canvas.height = bitmap.height;
-  canvas.getContext('2d', { alpha: false })!.drawImage(bitmap, 0, 0); // on black, as in lazer
+/** A part of the picture, or all of it, as large as said; on black, as in lazer. */
+function draw(canvas: HTMLCanvasElement, bitmap: ImageBitmap, width: number, height: number, [x, y, w, h] = [0, 0, bitmap.width, bitmap.height]): void {
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bitmap, x, y, w, h, 0, 0, width, height);
 }
-function dataUrl(bitmap: ImageBitmap): string {
+
+/** Null for what is no picture any more. */
+export const bitmapOf = (kept: Blob): Promise<ImageBitmap | null> => createImageBitmap(kept).catch(() => null);
+
+/** What lies behind the screens within `root`: a picture, blurred and darkened once. */
+export class Backdrop {
+  private url = '';
+  constructor(private readonly root: HTMLElement) {}
+
+  async show(url: string): Promise<void> {
+    if (url === this.url) return;
+    this.url = url;
+    const made = url && (await blurred(url).catch(() => ''));
+    if (url !== this.url) return;
+    if (made) this.root.style.setProperty('--backdrop', `url("${made}")`);
+    else this.root.style.removeProperty('--backdrop');
+  }
+}
+/** Out of a small picture or a drawn one: a data URL of a few kB. */
+async function blurred(url: string): Promise<string> {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const { width, height, margin, filter } = PICTURE.back;
   const canvas = document.createElement('canvas');
-  draw(canvas, bitmap);
-  bitmap.close();
-  const url = canvas.toDataURL('image/jpeg', PICTURE.quality);
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false })!;
+  ctx.filter = filter;
+  // larger than the canvas, or its edges would be half transparent
+  const scale = Math.max((width + 2 * margin) / image.width, (height + 2 * margin) / image.height);
+  const [w, h] = [image.width * scale, image.height * scale];
+  ctx.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+  const out = canvas.toDataURL('image/png');
   clear(canvas);
-  return url;
+  return out;
 }
 
 /** Null when the file is no picture, a damaged one, or too large. */
-async function decode(entry: ZipEntry, shape: Shape): Promise<Decoded | null> {
+async function decode(entry: ZipEntry, shape: Shape): Promise<{ bitmap: ImageBitmap; file: ImageFile } | null> {
   if (entry.size > PICTURE.maxBytes || entry.packed.length > PICTURE.maxBytes) return null;
   try {
     const file = imageFile(await unpack(entry));

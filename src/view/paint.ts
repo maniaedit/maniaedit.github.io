@@ -37,9 +37,10 @@ export class Paint {
   /**
    * `below` lies in the same place under `canvas`. It is given away: a picture on it goes to the screen by itself,
    * without the page's next frame (Frames). Both are as large, and one look cannot tell which of them is seen.
+   * `clear`: one sees what lies behind the canvas.
    */
-  constructor(readonly canvas: HTMLCanvasElement, private readonly below: HTMLCanvasElement | null = null) {
-    this.ctx = this.top = canvas.getContext('2d', { alpha: false })!;
+  constructor(readonly canvas: HTMLCanvasElement, private readonly below: HTMLCanvasElement | null = null, clear = false) {
+    this.ctx = this.top = canvas.getContext('2d', { alpha: clear })!;
     canvas.addEventListener('contextrestored', () => {
       this.lost++;
     });

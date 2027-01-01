@@ -1,61 +1,51 @@
 /** The rows of the first screen and of the list. Each is made once and then only changed: they stay under the finger. */
-import { STAR_COLORS } from '../core/numbers';
-import { starColour, starText } from '../core/stars';
+import { starText } from '../core/stars';
 import { lastNoteTime } from '../core/time';
 import type { Difficulty } from '../core/zip';
-import { LOOK } from '../data/config';
 import { OPEN_ERROR, TEXT } from '../data/text.ko';
 import { el } from '../view/dom';
-import { ICON, TRIANGLES } from '../view/look';
+import { ICON, rated } from '../view/look';
 import { bpmRange, clockText } from './notes';
 import type { Song } from './song';
 import type { Kept } from './store';
 
-/** "1,742 notes  ·  2:08  ·  BPM 182"; of another mode only the last. */
+/** "1,742 notes · 2:08 · BPM 182"; of another mode only the last. Broken between two facts, never within one. */
 export function factsOf(song: Song, index: number): string {
   const { chart } = song.difficulties.find(d => d.entry.index === index)!.doc!;
   const notes = song.notesOf(index);
   const last = lastNoteTime(notes) ?? 0;
   return [
-    ...(song.isMania(index) ? [`${notes.length.toLocaleString('en-US')} ${TEXT.notes}`, clockText(last, 0)] : []),
-    `BPM ${bpmRange(chart.points, last).text || '?'}`,
-  ].join('  ·  ');
+    ...(song.isMania(index) ? [`${notes.length.toLocaleString('en-US')}\u00a0${TEXT.notes}`, clockText(last, 0)] : []),
+    `BPM\u00a0${bpmRange(chart.points, last).text || '?'}`,
+  ].join('\u00a0· ');
 }
 
 const say = (e: HTMLElement, text: string): void => {
   if (e.textContent !== text) e.textContent = text;
 };
-/** Order of the slide in from the right; those further down are out of sight. */
-const enterAt = (row: HTMLElement, place: number): void => row.style.setProperty('--i', String(Math.min(place, LOOK.enterRows)));
 
-/** The leaning panel behind a row. */
-export function ground(picture?: HTMLElement): HTMLElement {
-  const g = el('span', 'ground');
-  const body = el('span', 'body');
-  if (picture) body.append(picture);
-  g.append(body);
-  return g;
-}
-
+/** The first of them is the cover of the screen, see look.css. */
 export class KeptRow {
   readonly root = el('div', 'item song');
   private readonly title = el('b');
   private readonly artist = el('span', 'artist');
   private readonly when = el('small');
-  private readonly art = el('span', 'art');
+  readonly art = el('span', 'pic');
   /** the record it shows now */
   kept!: Kept;
+  /** the small picture, or the drawn one */
+  url = '';
 
   constructor(open: (k: Kept) => void) {
     const b = el('button', 'open') as HTMLButtonElement;
     b.type = 'button';
     const words = el('span', 'words');
-    words.append(this.title, this.artist, this.when);
-    b.append(words);
+    const sub = el('span', 'sub');
+    sub.append(this.artist, this.when);
+    words.append(this.title, sub);
+    b.append(this.art, words);
     b.addEventListener('click', () => open(this.kept));
-    const next = el('span', 'next');
-    next.innerHTML = ICON.next;
-    this.root.append(ground(this.art), b, next);
+    this.root.append(b);
   }
   show(k: Kept, place: number): void {
     this.kept = k;
@@ -65,22 +55,20 @@ export class KeptRow {
     say(this.artist, k.artist);
     say(this.when, `${at.getMonth() + 1}/${at.getDate()} ${two(at.getHours())}:${two(at.getMinutes())}`);
     this.root.classList.toggle('sel', place === 0);
-    enterAt(this.root, place + 1);
   }
-  /** null = it has none */
-  picture(url: string | null): void {
-    const image = url ? `url(${url})` : '';
-    if (this.art.style.backgroundImage !== image) this.art.style.backgroundImage = image;
+  picture(url: string): void {
+    if (this.url === url) return;
+    this.url = url;
+    this.art.style.backgroundImage = `url("${url}")`;
   }
 }
 
 export class ChartRow {
-  readonly root = el('div', 'item');
+  readonly root = el('div', 'item chart');
   readonly index: number;
   private readonly name = el('b');
   private readonly facts = el('small');
   private readonly star = el('em', 'star');
-  private readonly ground = ground();
   private readonly locked: boolean;
   /** colours that are there already are not set again */
   private rated: number | null | undefined;
@@ -94,22 +82,12 @@ export class ChartRow {
     open.type = 'button';
     open.disabled = !mania; // a view-only one opens to be looked at
     open.addEventListener('click', on.open);
-    const marks = el('span', 'marks');
-    if (mania) {
-      this.star.textContent = '★ 0.00'; // takes its place before the rating is known
-      marks.append(this.star);
-    }
-    if (this.locked) {
-      const lock = el('em', 'lock');
-      lock.innerHTML = ICON.lock;
-      lock.setAttribute('role', 'img');
-      lock.setAttribute('aria-label', TEXT.viewOnly);
-      marks.append(lock);
-    }
     const words = el('span', 'words');
-    words.append(this.name, this.facts, marks);
-    open.append(words);
-    this.root.append(this.ground, open);
+    words.append(this.name, this.facts);
+    const lead = el('span', 'lead');
+    lead.append(this.star);
+    open.append(words, lead);
+    this.root.append(open);
     this.root.classList.toggle('locked', this.locked);
     if (doc && song.settings(this.index)) {
       const gear = el('button', 'gear') as HTMLButtonElement;
@@ -122,46 +100,45 @@ export class ChartRow {
   }
 
   /** All but the star rating, which may take its time. `last` = the one that was last in EDIT. */
-  show(place: number, last: boolean): void {
+  show(last: boolean): void {
     const { song, index, diff } = this;
+    let text: string;
+    let keys = '';
     if (!diff.doc) {
-      say(this.name, diff.entry.name.split('/').pop() ?? '');
+      text = diff.entry.name.split('/').pop() ?? '';
       say(this.facts, OPEN_ERROR[diff.error ?? 'bad-data']);
     } else {
-      const name = song.nameOf(index) || '—';
-      const keys = song.isMania(index) ? `[${song.keys(index).value}K]` : '';
-      const text = keys ? `${keys} ${name}` : name;
-      if (this.name.textContent !== text) this.name.replaceChildren(...(keys ? [el('i', '', keys), ' '] : []), name);
+      text = song.nameOf(index) || '—';
+      if (song.isMania(index)) keys = `[${song.keys(index).value}K]`;
       say(this.facts, factsOf(song, index));
     }
-    if (last !== this.root.classList.contains('sel')) {
-      this.root.classList.toggle('sel', last);
-      if (last) this.ground.insertAdjacentHTML('beforeend', TRIANGLES);
-      else this.ground.querySelector('.triangles')?.remove();
+    // the key count never stands on a line by itself
+    if (this.name.dataset.is !== `${keys} ${text}`) {
+      this.name.dataset.is = `${keys} ${text}`;
+      this.name.replaceChildren(...(keys ? [el('i', '', keys), '\u00a0'] : []), text, ...(this.locked ? [lock()] : []));
     }
-    enterAt(this.root, place);
+    this.root.classList.toggle('sel', last);
   }
   /** Works the star rating out, if it is not known, and shows it. */
   rate(): void {
     const stars = this.song.stars(this.index);
     if (stars === this.rated) return;
     this.rated = stars;
-    const { star, root } = this;
+    const { star } = this;
     star.hidden = stars === null;
     if (stars === null) return;
-    say(star, `★ ${starText(stars)}`);
-    const { background, text } = starColour(stars);
-    star.style.background = background;
-    star.style.color = stars < STAR_COLORS.lightFrom ? LOOK.starInk : text;
+    say(star, starText(stars));
+    star.classList.toggle('long', stars >= 10);
+    if (!this.locked) Object.assign(star.style, rated(stars));
     star.classList.add('known');
-    if (this.locked) return;
-    paint(root, stars);
   }
 }
 
-/** The colour of a row is that of its rating. The darkest ones get their edge in the colour of the text instead. */
-export function paint(row: HTMLElement, stars: number): void {
-  const { background, text } = starColour(stars);
-  row.style.setProperty('--c', background);
-  row.style.setProperty('--glow', stars < LOOK.darkFrom ? background : text);
+/** Of a difficulty that can only be looked at, or not even that. */
+function lock(): HTMLElement {
+  const e = el('em', 'lock');
+  e.innerHTML = ICON.lock;
+  e.setAttribute('role', 'img');
+  e.setAttribute('aria-label', TEXT.viewOnly);
+  return e;
 }

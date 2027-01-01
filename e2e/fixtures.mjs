@@ -15,10 +15,10 @@ let server;
 export async function core() {
   server ??= await createServer({ root: ROOT, server: { middlewareMode: true, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
   const load = p => server.ssrLoadModule(p);
-  const [osu, zip, time, fixtures, demo] = await Promise.all(
-    ['/src/core/osu/index.ts', '/src/core/zip/index.ts', '/src/core/time/index.ts', '/src/core/testing/fixtures.ts', '/src/app/demo.ts'].map(load),
+  const [osu, zip, time, fixtures, demo, look] = await Promise.all(
+    ['/src/core/osu/index.ts', '/src/core/zip/index.ts', '/src/core/time/index.ts', '/src/core/testing/fixtures.ts', '/src/app/demo.ts', '/src/view/look.ts'].map(load),
   );
-  return { osu, zip, time, fixtures, demo };
+  return { osu, zip, time, fixtures, demo, look };
 }
 export const closeCore = () => server?.close();
 

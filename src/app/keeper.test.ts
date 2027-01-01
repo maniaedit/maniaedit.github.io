@@ -3,6 +3,7 @@ import { sampleOsu, utf8 } from '../core/testing/fixtures';
 import { writeZip } from '../core/zip';
 import { SAVE } from '../data/config';
 import { Keeper } from './keeper';
+import type { Picture } from './pictures';
 import { Song } from './song';
 import type { Kept, Store } from './store';
 
@@ -12,13 +13,14 @@ function setup() {
   const store = {
     addFile: async (k: Kept) => (s.works && (s.files.push(k.key), s.records.push({ ...k })), s.works),
     save: async (k: Kept) => (s.works ? (s.records.push({ ...k }), k.key) : null),
-    complete: async (key: string, { title, artist }: Kept, picture: string) => void s.completed.push([key, title, artist, picture]),
+    complete: async (key: string, { title, artist }: Kept, picture: Picture | null) => void s.completed.push([key, title, artist, picture]),
     keepSpare: (k: Kept) => void s.spares.push({ ...k }),
   } as unknown as Store;
   const song = new Song('a.osz', writeZip(null, new Map(), [{ name: 'a.osu', data: utf8(sampleOsu()) }]), 'k');
   return { s, song, keeper: new Keeper(store, () => {}), edit: () => song.info.set('tags', `${song.info.values.tags} x`) };
 }
 
+const small = (url: string): Picture => ({ small: url, cover: null, fresh: true });
 /** until what is on its way to the store has its answer */
 const answered = (): Promise<void> => new Promise(r => setTimeout(r));
 
@@ -71,7 +73,7 @@ describe('keeper', () => {
     const { s, song, keeper, edit } = setup();
     s.works = false;
     keeper.open(song, null, true);
-    keeper.describe(song, 'data:small');
+    keeper.describe(song, small('data:small'));
     await answered();
     expect(s.completed).toEqual([]);
     s.works = true;
@@ -80,7 +82,7 @@ describe('keeper', () => {
       keeper.edited();
       await keeper.flush();
     }
-    expect(s.completed).toEqual([['k', '지어낸 곡', '아무개', 'data:small']]);
+    expect(s.completed).toEqual([['k', '지어낸 곡', '아무개', small('data:small')]]);
     expect(s.records).toHaveLength(2);
     expect(JSON.stringify(s.records)).not.toContain('data:');
     expect(s.records.at(-1)).toMatchObject({ title: '지어낸 곡', artist: '아무개' });
@@ -89,10 +91,10 @@ describe('keeper', () => {
     const { s, song, keeper } = setup();
     const old = { format: SAVE.format, key: 'k', name: 'a.osz', title: '', artist: '', editedAt: 7, by: 'x', on: 3 } as Kept;
     keeper.open(song, old, false);
-    keeper.describe(setup().song, 'data:other');
+    keeper.describe(setup().song, small('data:other'));
     keeper.describe(song, null);
     await answered();
-    expect(s.completed).toEqual([['k', '지어낸 곡', '아무개', '']]);
+    expect(s.completed).toEqual([['k', '지어낸 곡', '아무개', null]]);
     expect(s.records).toEqual([]);
   });
   it('the names of the record follow the settings', async () => {

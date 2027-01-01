@@ -60,7 +60,7 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
 /** Tries both ways to copy, claims nothing, and leaves the text selected so it can be copied by hand. */
 export function copyReport(): void {
   const box = $<HTMLTextAreaElement>('reportText');
-  const face = $('reportCopy');
+  const button = $('reportCopy');
   const text = box.value;
   try {
     // A frame that forbids it would only write an error to the console.
@@ -72,6 +72,6 @@ export function copyReport(): void {
     box.setSelectionRange(0, text.length);
     document.execCommand('copy');
   } catch { /* the text stays selected */ }
-  reword(face, TEXT.copyTried);
-  setTimeout(() => reword(face, TEXT.copy), 2500);
+  reword(button, TEXT.copyTried);
+  setTimeout(() => reword(button, TEXT.copy), 2500);
 }

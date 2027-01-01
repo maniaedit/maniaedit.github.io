@@ -1,17 +1,18 @@
 /** Which screen is on, and what opens what. */
 import { ZipError } from '../core/zip';
-import { DEMO, FORM } from '../data/config';
+import { DEMO, FORM, PLAY } from '../data/config';
 import { OPEN_ERROR, TEXT } from '../data/text.ko';
-import { $, guardDoubleTap, press, swallow, watchDoubleTaps } from '../view/dom';
+import { drawnCover } from '../view/cover';
+import { $, el, guardDoubleTap, guardTaps, press, swallow, watchDoubleTaps } from '../view/dom';
 import { showWritten } from '../view/fields';
-import { backButton, enter, face, ICON, NO_PICTURE, TRIANGLES } from '../view/look';
+import { Cover, enter, ICON, iconButton, tile } from '../view/look';
 import { audio } from './audio';
 import { demoOsz } from './demo';
 import { ExportCard } from './export';
 import { Forms } from './forms';
 import { Keeper } from './keeper';
 import { log } from './log';
-import { Pictures } from './pictures';
+import { Backdrop, bitmapOf, Pictures, Sharp } from './pictures';
 import { copyReport, reportText } from './report';
 import { ChartRow, KeptRow } from './rows';
 import { Song } from './song';
@@ -22,6 +23,8 @@ import { Work } from './work';
 const SCREENS = ['home', 'list', 'setup', 'info', 'make', 'work', 'report'] as const;
 type Screen = (typeof SCREENS)[number];
 const DEMO_NAME = '7K-practice.osz';
+/** A song without a picture has a drawn one. It goes by the file, so that it stays the same with every other name. */
+const drawnFor = (k: { key: string; name: string; size: number }): string => drawnCover(k.key.startsWith(DEMO.key) ? '' : `${k.name}|${k.size}`);
 const nextPaint = (): Promise<void> => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
 export class App {
@@ -54,6 +57,13 @@ export class App {
     open: index => this.openChart(index),
   });
 
+  /** the picture of the open song, on whichever of its screens is on */
+  private readonly picture = el('div', 'pic');
+  private readonly covers: Partial<Record<Screen, Cover>>;
+  private readonly behind = new Backdrop($('app'));
+  private readonly homeSharp = new Sharp();
+  private readonly homeBehind = new Backdrop($('home'));
+
   constructor() {
     watchDoubleTaps();
     // Next to the open sound panel: on the work screen the strip and the buttons do their work and it stays, so that
@@ -77,21 +87,24 @@ export class App {
         guardDoubleTap();
       });
     }
-    document.documentElement.style.setProperty('--no-picture', NO_PICTURE);
-    face($('pick'), TRIANGLES + ICON.open, TEXT.open);
-    face($('demo'), TRIANGLES + ICON.song, TEXT.demo);
+    this.covers = { list: new Cover($('list').querySelector('.cover')!), ...this.forms.covers };
+    this.pictures.sharp.canvas.id = 'picture';
+    this.picture.append(this.pictures.sharp.canvas);
+    $('noSong').style.backgroundImage = `url("${drawnCover('')}")`;
+    tile($('pick'), ICON.open, TEXT.open);
+    tile($('demo'), ICON.song, TEXT.demo);
     $('keptHead').textContent = TEXT.resume;
-    backButton($('listBack'), TEXT.leave);
-    face($('listExport'), ICON.export, TEXT.export);
-    face($('toInfo'), ICON.info, TEXT.info);
-    face($('toMake'), ICON.make, TEXT.make);
+    iconButton($('listBack'), ICON.back, TEXT.leave);
+    tile($('listExport'), ICON.export, TEXT.export);
+    tile($('toInfo'), ICON.info, TEXT.info);
+    tile($('toMake'), ICON.make, TEXT.make);
     $('toInfo').addEventListener('click', () => this.song && this.forms.openInfo(this.song));
     $('toMake').addEventListener('click', () => this.song && this.forms.openMake(this.song, 'blank'));
     $('report').querySelector('h1')!.textContent = TEXT.report;
-    backButton($('reportClose'), TEXT.close);
-    face($('reportCopy'), ICON.copy, TEXT.copy);
+    iconButton($('reportClose'), ICON.back, TEXT.close);
+    tile($('reportCopy'), ICON.copy, TEXT.copy);
     for (const b of document.querySelectorAll<HTMLElement>('[data-report]')) {
-      if (b.classList.contains('fb')) face(b, ICON.report, TEXT.report);
+      if (b.classList.contains('tile')) tile(b, ICON.report, TEXT.report);
       else b.textContent = TEXT.report;
       b.addEventListener('click', () => this.openReport());
     }
@@ -139,11 +152,18 @@ export class App {
   // ---- screens ----
   private go(screen: Screen): void {
     (document.activeElement as HTMLElement | null)?.blur(); // the keyboard goes with its field
-    guardDoubleTap();
+    // there the button that opens the phone's files lies where "back" was, and a slow tap too many would open them
+    if (screen === 'home') guardTaps(PLAY.home);
+    else guardDoubleTap();
     this.sound.close();
     this.screen = screen;
     $('app').dataset.screen = screen;
     for (const s of SCREENS) $(s).classList.toggle('on', s === screen);
+    const cover = this.covers[screen];
+    if (cover) {
+      cover.of(this.song!.heading);
+      cover.hang(this.picture);
+    }
     if (screen === 'work') this.work.layout();
     else enter($(screen));
     if (screen === 'list') void this.fillList(this.song!);
@@ -182,11 +202,11 @@ export class App {
   }
 
   // ---- opening ----
-  private async load(make: () => Promise<Song>, old: Kept | null, keepNow: boolean): Promise<void> {
+  /** `url` = the small picture of it, where that is known already. */
+  private async load(make: () => Promise<Song>, old: Kept | null, keepNow: boolean, url = ''): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     this.note(TEXT.opening);
-    $('home').classList.add('opening');
     await nextPaint();
     try {
       const t0 = performance.now();
@@ -195,7 +215,11 @@ export class App {
       if (!song.set.difficulties.length) throw Object.assign(new Error(), { code: 'no-charts' });
       this.song = song;
       this.keeper.open(song, old, keepNow);
-      void this.pictures.open(song).then(small => this.keeper.describe(song, small));
+      this.wear(url);
+      void this.pictures.open(song, async () => old && this.store.cover(old.key)).then(made => {
+        this.keeper.describe(song, made);
+        if (song === this.song) this.wear(made?.small ?? drawnFor({ key: song.key, name: song.name, size: song.bytes.length }));
+      });
       this.note('');
       this.showList();
       const only = song.difficulties;
@@ -208,8 +232,13 @@ export class App {
       log.error('open', e);
       this.note(OPEN_ERROR[code], true);
     }
-    $('home').classList.remove('opening');
     this.busy = false;
+  }
+
+  /** On the covers of the open song until the sharp picture is there, and behind everything. */
+  private wear(url: string): void {
+    this.picture.style.backgroundImage = url && `url("${url}")`;
+    void this.behind.show(url);
   }
 
   private readonly keptRows = new Map<string, KeptRow>();
@@ -225,19 +254,25 @@ export class App {
     });
     for (const key of this.keptRows.keys()) if (!list.some(k => k.key === key)) this.keptRows.delete(key);
     $('keptHead').hidden = !list.length;
+    $('noSong').hidden = list.length > 0;
     const box = $('kept');
     if (rows.length !== box.children.length || rows.some((r, i) => r.root !== box.children[i])) box.replaceChildren(...rows.map(r => r.root));
+    const newest = list[0];
+    this.homeSharp.turnTo(newest?.key ?? '');
+    rows[0]?.art.append(this.homeSharp.canvas);
     // the words come first
     const pictures = await this.store.pictures();
-    // the one of the song that was open may not have reached the store yet
+    // those of the song that was open may not have reached the store yet
     const { song } = this;
-    if (song && this.keptRows.has(song.key) && !pictures.has(song.key)) {
-      const small = await this.pictures.small;
-      if (small && song === this.song) pictures.set(song.key, small);
-    }
-    for (const [key, row] of this.keptRows) row.picture(pictures.get(key) ?? null);
-    const newest = pictures.get(list[0]?.key ?? '');
-    $('homePicture').style.backgroundImage = newest ? `url(${newest})` : '';
+    const made = song && this.keptRows.has(song.key) && !pictures.has(song.key) ? await this.pictures.made : null;
+    if (made && song === this.song) pictures.set(song!.key, made.small);
+    for (const [key, row] of this.keptRows) row.picture(pictures.get(key) ?? drawnFor(row.kept));
+    void this.homeBehind.show(rows[0]?.url ?? drawnCover(''));
+    if (!newest || this.homeSharp.canvas.dataset.picture === 'here') return;
+    const cover = (await this.store.cover(newest.key)) ?? (newest.key === song?.key ? made?.cover : null);
+    const bitmap = cover ? await bitmapOf(cover) : null;
+    this.homeSharp.put(newest.key, bitmap);
+    bitmap?.close();
   }
   private resume(k: Kept): void {
     if (this.keeper.isAheadOf(k.key)) {
@@ -252,6 +287,7 @@ export class App {
       },
       k,
       false,
+      this.keptRows.get(k.key)?.url,
     );
   }
 
@@ -269,11 +305,8 @@ export class App {
       this.chartRows.clear();
       this.listed = song;
     }
-    const { title, artist, creator } = song.heading;
-    $('listTitle').textContent = title;
-    $('listBy').textContent = [artist, creator].filter(Boolean).join('  ·  ');
     const last = song.place?.index;
-    song.difficulties.forEach((d, i) => {
+    for (const d of song.difficulties) {
       const { index } = d.entry;
       let row = this.chartRows.get(index);
       if (!row) {
@@ -281,8 +314,8 @@ export class App {
         this.chartRows.set(index, row);
         box.insertBefore(row.root, box.lastElementChild); // after the others, before the button at the end
       }
-      row.show(i, index === last);
-    });
+      row.show(index === last);
+    }
     for (const [index, row] of this.chartRows) {
       if (song.difficulties.some(d => d.entry.index === index)) continue;
       row.root.remove();
@@ -291,16 +324,15 @@ export class App {
     $('toInfo').classList.toggle('changed', song.info.changes().length > 0);
     $<HTMLButtonElement>('toMake').disabled = Forms.sources(song).length === 0;
     this.go('list');
-    if (fresh) box.scrollTop = 0;
+    if (fresh) box.parentElement!.scrollTop = 0;
     this.chartRows.get(at ?? (fresh ? last : undefined) ?? -1)?.root.scrollIntoView({ block: 'nearest' });
   }
-  /** What takes its time comes after the list is on the screen: the star ratings, one row at a time, and the picture. */
+  /** What takes its time comes after the list is on the screen: the star ratings, one row at a time. */
   private async fillList(song: Song): Promise<void> {
     const turn = ++this.filling;
     await nextPaint();
     const over = (): boolean => turn !== this.filling || this.song !== song || this.screen !== 'list';
     if (over()) return;
-    void this.pictures.show($<HTMLCanvasElement>('picture'));
     for (const row of [...this.chartRows.values()]) {
       row.rate();
       await new Promise(r => setTimeout(r));

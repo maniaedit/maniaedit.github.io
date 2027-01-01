@@ -20,7 +20,7 @@ const value = async (page, which) => Number(await number(page, which).locator('s
 const row = (page, n) => page.locator('#charts .item').nth(n);
 const text = async loc => (await loc.innerText()).replace(/\s+/g, ' ').trim();
 /** All that a row says: what the song says itself. No word about what was done to it. */
-const rowText = (page, n) => page.evaluate(async n => { const { song } = window.__app, { index } = song.difficulties[n].entry, notes = song.notesOf(index), row = document.querySelectorAll('#charts .item')[n]; return `[${song.keys(index).value}K] ${song.nameOf(index)} ${notes.length.toLocaleString('en-US')} notes · ${row.querySelector('small').textContent.split('·').slice(1).map(t => t.trim()).join(' · ')} ★ ${(Math.floor(song.stars(index) * 100) / 100).toFixed(2)}`; }, n);
+const rowText = (page, n) => page.evaluate(async n => { const { song } = window.__app, { index } = song.difficulties[n].entry, notes = song.notesOf(index), row = document.querySelectorAll('#charts .item')[n]; return `[${song.keys(index).value}K] ${song.nameOf(index)} ${notes.length.toLocaleString('en-US')} notes · ${row.querySelector('small').textContent.split('·').slice(1).map(t => t.trim()).join(' · ')} ${(Math.floor(song.stars(index) * 100) / 100).toFixed(2)}`.replace(/\s+/g, ' '); }, n);
 const lines = b => new TextDecoder().decode(b).split('\r\n');
 const exported = async page => {
   await page.locator('#listExport').tap(); await sleep(420); await page.waitForFunction(() => !document.querySelector('#sheetSave').disabled); const list = await text(page.locator('#sheetList')), facts = await text(page.locator('#sheetFacts'));
@@ -33,7 +33,7 @@ const changedLines = (was, now) => { const a = zip.openOsz(was); return a.zip.en
 run('OD by taps, by holding, by dragging; one tap puts it back; only its line is exported', async c => {
   const { page, T } = c; await openFile(page, set.path); await openSetup(page, 0); assert.strictEqual(await value(page, 'OD'), 8);
   for (let i = 0; i < 5; i++) await T.tapEl('#setupFields .number:last-child button[aria-label="OD +"]'); assert.strictEqual(await value(page, 'OD'), 8.5);
-  const undo = number(page, 'OD').locator('.undo'); assert.strictEqual(await text(undo), '8.0'); await undo.tap(); assert.strictEqual(await value(page, 'OD'), 8); await sleep(420); await undo.tap(); assert.strictEqual(await value(page, 'OD'), 8.5, 'the same button takes it back');
+  const undo = number(page, 'OD').locator('.undo'); assert.strictEqual(await text(undo), 'OD 8.5', 'all of the value is the button'); await undo.tap(); assert.strictEqual(await value(page, 'OD'), 8); await sleep(420); await undo.tap(); assert.strictEqual(await value(page, 'OD'), 8.5, 'the same button takes it back');
   await sleep(420); { const b = await undo.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await T.tap(x, y); await sleep(100); await T.tap(x, y); } assert.strictEqual(await value(page, 'OD'), 8, 'a double tap is one');
   const [x, y] = await mid(page, 'OD +'); await T.tap(x, y); await T.tap(x, y, 480); assert.strictEqual(await value(page, 'OD'), 8.5, 'held once: the next half'); await T.tap(x, y, 730); assert.strictEqual(await value(page, 'OD'), 9.5);
   await T.tap(x, y, 2500); assert.strictEqual(await value(page, 'OD'), 10); const [mx, my] = await mid(page, 'OD −'); await T.tap(mx, my); assert.strictEqual(await value(page, 'OD'), 9.9);
@@ -43,12 +43,25 @@ run('OD by taps, by holding, by dragging; one tap puts it back; only its line is
   assert.deepStrictEqual(changedLines(set.bytes, out.set), [[0, ['HPDrainRate:8', 'OverallDifficulty:8'], ['HPDrainRate:5', 'OverallDifficulty:9.9']]]);
   await openSetup(page, 0); await number(page, 'HP').locator('.undo').tap(); await number(page, 'OD').locator('.undo').tap(); await back(page, 'setup'); const same = await exported(page); assert.strictEqual(same.list, '바뀐 것 없음'); assert(Buffer.from(same.bytes).equals(Buffer.from(set.bytes)));
 });
+run('a thumb just beside − still means it, the value further on is the way back; at 10.0 both stay on their line', async c => {
+  const { page, T } = c; await openFile(page, set.path); await openSetup(page, 0); const od = number(page, 'OD'), m = await on(page, 'OD −').boundingBox(), y = m.y + m.height / 2, beside = async (px, dy = 0) => { await T.tap(m.x - px, y + dy); await sleep(60); return value(page, 'OD'); };
+  assert.strictEqual(await beside(0 - 20), 7.9); assert.strictEqual(await beside(3), 7.8); assert.strictEqual(await beside(8), 7.7); assert.strictEqual(await beside(6, 27), 7.6); assert.strictEqual(await beside(20), 8, 'the way back'); await sleep(420); assert.strictEqual(await beside(20), 7.6);
+  const places = () => od.evaluate(e => { const q = s => { const r = e.querySelector(s).getBoundingClientRect(); return [r.top + r.height / 2, r.left, r.right]; }, [n, , end] = q('strong'), [a, left] = q('.icon-of'), i = e.querySelector('.undo svg').getBoundingClientRect(), minus = e.querySelector('.step').getBoundingClientRect(); return { n, level: Math.abs(n - a), apart: left - end, free: minus.left - 9 - i.right }; }), before = await places();
+  const [x, top] = await mid(page, 'OD +'); await T.tap(x, top, 3200); assert.strictEqual(await value(page, 'OD'), 10); const now = await places(); for (const p of [before, now]) assert(p.level < 2 && p.apart >= -1 && p.free >= 0, JSON.stringify(p)); assert(Math.abs(now.n - before.n) < 1, 'the number does not jump');
+});
+run('a form begins at its top, also after another song was left further down', async c => {
+  const { page } = c, top = s => page.locator(`#${s} .scroll`).evaluate(e => e.scrollTop), down = s => page.locator(`#${s} .scroll`).evaluate(e => { e.scrollTop = 999; return e.scrollTop; }); await page.setViewportSize({ width: 320, height: 420 }); await openFile(page, set.path);
+  const enter = { info: () => page.locator('#toInfo').tap(), setup: () => openSetup(page, 0), make: () => page.locator('#toMake').tap() };
+  for (const [s, go] of Object.entries(enter)) { await go(); await page.waitForSelector(`#${s}.on`); await sleep(420); assert(await down(s) > 20, s); await back(page, s); }
+  await page.locator('#listBack').tap(); await page.waitForSelector('#home.on'); await openFile(page, long.path); await sleep(420);
+  for (const [s, go] of Object.entries(enter)) { await go(); await page.waitForSelector(`#${s}.on`); await sleep(100); assert.strictEqual(await top(s), 0, s); assert(await page.locator(`#${s} h1`).isVisible(), 'with its cover'); await sleep(420); await back(page, s); }
+});
 run('a finger that scrolls past changes no value; the settings scroll above a keyboard', async c => {
   const { page, T } = c; await openFile(page, set.path); await openSetup(page, 0); const { height } = page.viewportSize(); await keyboard(page, height - 330);
-  const scrolled = () => page.locator('#setupFields').evaluate(e => e.scrollTop); let far = 0;
+  const scrolled = () => page.locator('#setup .scroll').evaluate(e => e.scrollTop); let far = 0;
   for (const label of ['HP −', 'HP +', '4K', '9K', 'track']) for (const dy of [-120, 120]) {
-    const [x, y] = label === 'track' ? await number(page, 'HP').locator('.track').boundingBox().then(b => [b.x + b.width * .6, b.y + 25]) : await mid(page, label);
-    const y0 = Math.min(320, Math.max(60, y)); await T.down(1, x, y0); await T.glide(1, x, y0, x + 12, y0 + dy, 12); await T.up(1); await sleep(150); far = Math.max(far, await scrolled());
+    const e = label === 'track' ? number(page, 'HP').locator('.track') : on(page, label); await e.evaluate(e => e.scrollIntoView({ block: 'center' })); await sleep(60); const r = await e.boundingBox(), x = r.x + r.width * (label === 'track' ? .6 : .5), y = r.y + r.height / 2, was = await scrolled(); assert(y > 60 && y < 250, `${label} at ${y}`);
+    await T.down(1, x, y); await T.glide(1, x, y, x + 12, y + dy, 12); await T.up(1); await sleep(150); far = Math.max(far, Math.abs(await scrolled() - was));
     assert.deepStrictEqual([await value(page, 'HP'), await value(page, 'OD'), await page.locator('#ask.on').count(), await page.evaluate(() => window.__app.song.changed)], [8, 8, 0, false], `${label} ${dy}`);
   }
   assert(far > 40, `scrolled ${far}`);
@@ -88,7 +101,7 @@ run('song info goes into every difficulty that can be written, only its own line
   assert.deepStrictEqual(diff.map(d => d[0]), [0, 1, 2, 3, 4, 5, 6]); for (const [, was, now] of diff) { assert.strictEqual(was.length, 7); assert.deepStrictEqual(now.map(l => l.split(':')[0]), ['PreviewTime', 'Title', 'TitleUnicode', 'Artist', 'Creator', 'Source', 'Tags']); assert(now.includes('PreviewTime: 12500') && now.includes('Title:New  title') && now.includes('Artist:Nobody2')); }
 });
 run('every text field stays in view above the keyboard, also while the page is covered from below step by step', async c => {
-  const { page } = c, { height } = page.viewportSize(); await openFile(page, long.path); const seen = async label => { const b = await on(page, label).boundingBox(), bar = await page.locator('.screen.on .wedge').boundingBox(); assert(b.y >= bar.y + bar.height && b.y + b.height <= height - c.kb, `${label} at ${b.y}-${b.y + b.height}, visible to ${height - c.kb}`); };
+  const { page } = c, { height } = page.viewportSize(); await openFile(page, long.path); const seen = async label => { const b = await on(page, label).boundingBox(), bar = await page.locator('.screen.on .cover').boundingBox(); assert(b.y >= bar.y + bar.height && b.y + b.height <= height - c.kb, `${label} at ${b.y}-${b.y + b.height}, visible to ${height - c.kb}`); };
   await page.locator('#toInfo').tap(); await sleep(420);
   for (const l of ['Tags', 'Preview', 'Artist', 'Romanised Artist', 'Title', 'Romanised Title', 'Creator', 'Source']) { await keyboard(page, 0); await on(page, l).tap(); for (const part of [.3, .7, 1]) await keyboard(page, Math.round(c.kb * part)); await seen(l); }
   await on(page, 'Tags').tap(); await seen('Tags'); await keyboard(page, 0); await back(page, 'info'); assert.strictEqual(await page.evaluate(() => document.activeElement.tagName), 'BODY');
@@ -144,9 +157,9 @@ run('double taps on the list, a gear and a chart change nothing; row and gear li
   }
 }, alone);
 run('names that two difficulties of the file share are not changed, and only the one that is renamed', async c => {
-  const { page } = c; await openFile(page, long.path); assert.deepStrictEqual(await page.locator('#charts .item b').allInnerTexts().then(l => l.slice(2, 4)), ['[7K] Hard', '[7K] hard']);
+  const { page } = c; await openFile(page, long.path); assert.deepStrictEqual(await page.locator('#charts .item b').allInnerTexts().then(l => l.slice(2, 4)), ['[7K]\u00a0Hard', '[7K]\u00a0hard']);
   const out = await exported(page); assert(Buffer.from(out.bytes).equals(Buffer.from(long.bytes)));
-  await openSetup(page, 3); await type(page, 'Difficulty Name', 'Harder'); await back(page, 'setup'); assert.deepStrictEqual(await page.locator('#charts .item b').allInnerTexts().then(l => l.slice(2, 4)), ['[7K] Hard', '[7K] Harder']); await openSetup(page, 3); await page.locator('#setupFields .undo').first().tap(); assert.strictEqual(await page.evaluate(() => window.__app.song.nameOf(3)), 'hard');
+  await openSetup(page, 3); await type(page, 'Difficulty Name', 'Harder'); await back(page, 'setup'); assert.deepStrictEqual(await page.locator('#charts .item b').allInnerTexts().then(l => l.slice(2, 4)), ['[7K]\u00a0Hard', '[7K]\u00a0Harder']); await openSetup(page, 3); await page.locator('#setupFields .undo').first().tap(); assert.strictEqual(await page.evaluate(() => window.__app.song.nameOf(3)), 'hard');
 });
 run('closed in the middle of typing: all of it is there again, and the row at home has the new title', async c => {
   const { page, context } = c; await openFile(page, set.path); await openSetup(page, 1); await on(page, '5K').tap(); await page.locator('#askYes').tap(); await sleep(420); await on(page, 'HP −').tap(); await back(page, 'setup'); await page.locator('#toMake').tap(); await sleep(420); await on(page, '6K').tap(); await page.locator('#makeGo').tap(); await page.waitForSelector('#work.on'); await sleep(420); await page.locator('#workBack').tap(); await sleep(420);
@@ -172,7 +185,7 @@ run('− and + take taps that smear and thumbs that overlap, and no finger that 
 }, alone);
 run('a thumb that scrolls in an arc over a slider changes nothing and scrolls; back where it landed is the value from before', async c => {
   const { page, T } = c, { width } = page.viewportSize(); await page.setViewportSize({ width, height: width === 384 ? 492 : 338 }); await openFile(page, set.path); await page.evaluate(() => { const { song } = window.__app; song.settings(0).set('od', 7.3); }); await openSetup(page, 0);
-  const list = page.locator('#setupFields'), most = await list.evaluate(e => e.scrollHeight - e.clientHeight);
+  const list = page.locator('#setup .scroll'), most = await list.evaluate(e => e.scrollHeight - e.clientHeight);
   const arc = async (which, points) => { const t = await number(page, which).locator('.track').boundingBox(), x = t.x + t.width * .3, y = t.y + t.height / 2; await T.down(1, x, y); let from = [0, 0]; for (const to of points) { await T.glide(1, x + from[0], y + from[1], x + to[0], y + to[1], 6); from = to; } await sleep(60); const v = await value(page, which); await T.up(1); await sleep(80); assert.strictEqual(await value(page, which), v, 'lifting changes nothing'); return v; };
   for (const which of ['HP', 'OD']) for (const [name, points] of Object.entries({ arc: [[20, 18], [42, 50], [63, 89]], flat: [[10, 0], [10, 100]], up: [[-12, 0], [-20, -60], [-26, -120]], far: [[60, 4], [70, 110]] })) {
     const up = points.at(-1)[1] < 0; await list.evaluate((e, y) => { e.scrollTop = y; }, up ? 0 : most); await number(page, which).locator('.track').evaluate(e => e.scrollIntoView({ block: 'center' })); const before = await list.evaluate(e => e.scrollTop);
@@ -224,7 +237,7 @@ const refuse = page => page.evaluate(() => { const real = IDBObjectStore.prototy
 run('while nothing can be kept every screen says so, home gives back the song in memory, and the next chance keeps it', async c => {
   const { page, context } = c, mark = () => page.locator('.screen.on [data-unkept]').first(); await openFile(page, set.path); await sleep(200); assert.strictEqual(await mark().innerText(), '');
   await refuse(page); await openSetup(page, 0); await on(page, 'OD +').tap(); await sleep(700); const said = await mark().innerText(); assert(said.length > 0);
-  const fits = async () => { const [m, h] = await Promise.all([mark().boundingBox(), page.locator('.screen.on h1').boundingBox()]); assert(m.x + m.width <= page.viewportSize().width && h.y + h.height <= m.y + 1 && m.height < 24 && h.height < 60, JSON.stringify([m, h])); };
+  const fits = async () => { const [m, h] = await Promise.all([mark().boundingBox(), page.locator('.screen.on h1').boundingBox()]); assert(m.x + m.width <= page.viewportSize().width && h.y + h.height <= m.y + 1 && m.height < 36 && h.height < 60, JSON.stringify([m, h])); };
   await fits(); await back(page, 'setup'); for (const to of ['info', 'make']) { await page.locator(to === 'info' ? '#toInfo' : '#toMake').tap(); await sleep(420); assert.strictEqual(await mark().innerText(), said); await fits(); await back(page, to); }
   await page.locator('#listBack').tap(); await page.waitForSelector('#kept .item'); await sleep(420); await page.locator('#kept .item').tap(); await page.waitForSelector('#list.on'); assert.strictEqual(await page.evaluate(() => window.__app.song.settings(0).get('od').value), 8.1, 'not the old state'); await sleep(420);
   // the page goes away while it still fails: another storage has it

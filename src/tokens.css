@@ -1,0 +1,35 @@
+/* What every screen shares, the editor too: colours, type, the slant, buttons and icons. */
+:root {
+  --ground: #08080b; --plate: #0d0d12; --line: rgba(255,255,255,.13); --edge: rgba(255,255,255,.3);
+  --text: #fff; --dim: #b4b6c0; --grey: #8c9aa1; --off: #666a75;
+  /* chosen or switched on; the one main button; a value that was changed; what is lost or cannot be */
+  --on: #ffd336; --go: #fff; --set: #37c9ff; --bad: #ff7f86;
+  --lean: -8deg; --pad: 14px;
+  /* below the buttons: the phone's own gestures */
+  --foot: 24px;
+}
+@media (max-height: 620px) { :root { --foot: 10px; } }
+
+svg.i { display: block; flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+svg.i.f { fill: currentColor; stroke: none; }
+
+/* A button: icon over word. `side` = beside it; `go` = the main one, `first` when it stands at the left; `on` = switched on */
+.tile { position: relative; flex: 1 1 0; min-width: 0; height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  border: 1.5px solid var(--edge); background: rgba(0,0,0,.45); font-size: 13px; font-weight: 600; letter-spacing: -.03em; line-height: 1.3; white-space: nowrap; }
+.tile.side { flex-direction: row; gap: 8px; }
+.tile.arrow { flex: 0 0 50px; }
+.tile.arrow svg.i { width: 24px; height: 24px; }
+/* its slanted face is only painted: the whole rectangle answers to the thumb */
+.tile.go { --face: var(--go); --shape: polygon(8px 0, 100% 0, 100% 100%, 0 100%); isolation: isolate; padding-left: 5px; border: 0; background: none; color: #000; font-size: 15px; font-weight: 800; }
+.tile.go::before, .tile.go.hollow::after { content: ""; position: absolute; z-index: -1; inset: 0; background: var(--face); clip-path: var(--shape); }
+.tile.go.first { --shape: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); padding: 0 5px 0 0; }
+/* while the song runs nothing glares below the chart: an outline is enough */
+.tile.go.hollow { color: var(--text); }
+.tile.go.hollow::after { --face: #000; inset: 1.5px; }
+.tile.on { border-color: var(--on); background: var(--on); color: #000; font-weight: 700; }
+.tile:active, .tile.down { background: #34343c; }
+.tile.go:active, .tile.go.down { --face: #b9bac4; background: none; }
+.tile.go.hollow:active::after, .tile.go.hollow.down::after { --face: #34343c; }
+.tile.on:active, .tile.on.down { border-color: #c9a31c; background: #c9a31c; }
+.tile:disabled { border-color: rgba(255,255,255,.12); background: rgba(0,0,0,.45); color: var(--off); }
+.tile.go:disabled { --face: #2a2a31; background: none; color: #9a9ca6; }

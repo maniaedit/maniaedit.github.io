@@ -1,6 +1,7 @@
 /** Writes everything that was changed in the open song to the store: within a second of an edit, and when the page goes away. */
 import { SAVE } from '../data/config';
 import { log } from './log';
+import type { Picture } from './pictures';
 import type { Song } from './song';
 import type { Kept, Store } from './store';
 
@@ -19,8 +20,8 @@ export class Keeper {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** the file itself on its way to the store or there; null = not yet, or it failed */
   private fileKept: Promise<boolean> | null = null;
-  /** the small picture on its way into the record, '' = there is none; null = not made yet, or handed over */
-  private picture: string | null = null;
+  /** the pictures on their way to the record, null = there is none; undefined = not made yet, or handed over */
+  private picture: Picture | null | undefined;
   /** false = the latest edits are not on the phone */
   ok = true;
   where: () => Kept['at'] = () => null;
@@ -36,7 +37,7 @@ export class Keeper {
     this.ok = true;
     this.failed = false;
     this.dirtySince = 0;
-    this.picture = null;
+    this.picture = undefined;
     clearTimeout(this.timer);
     const { title, artist } = song.heading;
     this.kept = old
@@ -65,15 +66,15 @@ export class Keeper {
   }
 
   /** What the first screen shows of a song beside its edits, once its picture is made (null = it has none). Not written again with an edit. */
-  describe(song: Song, picture: string | null): void {
+  describe(song: Song, picture: Picture | null): void {
     if (song !== this.song) return;
-    this.picture = picture ?? '';
+    this.picture = picture;
     void this.fileKept?.then(ok => ok && this.complete(song));
   }
   private complete(song: Song): void {
     const { picture } = this;
-    if (song !== this.song || picture === null) return;
-    this.picture = null;
+    if (song !== this.song || picture === undefined) return;
+    this.picture = undefined;
     void this.store.complete(this.keptAs, song.heading, picture);
   }
 

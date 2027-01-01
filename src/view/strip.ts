@@ -29,7 +29,7 @@ export class Strip {
     readonly canvas: HTMLCanvasElement,
     private readonly on: { may(): boolean; start(): void; move(time: number): void; end(): void },
   ) {
-    this.p = new Paint(canvas);
+    this.p = new Paint(canvas, null, true);
     canvas.addEventListener('pointerdown', e => {
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
@@ -78,15 +78,12 @@ export class Strip {
     return STRIP.edgePx + (Math.min(1, Math.max(0, (time - this.src!.from) / this.span)) * (this.p.W - 2 * STRIP.edgePx));
   }
 
+  /** The bars twice, one above the other: as what is to come, and as what was played. */
   private paintBase(): void {
-    const { p } = this;
+    const { p, base } = this;
     const src = this.src!;
-    p.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    p.rect(0, 0, p.W, STRIP.height, '#12151d');
+    const { width, height } = p.canvas;
     const w = p.W - 2 * STRIP.edgePx;
-    const top = STRIP.barTop;
-    const full = STRIP.height - STRIP.barTop - STRIP.barBottom;
-    p.box(STRIP.edgePx - 4, top - 4, w + 8, full + 8, 6, { fill: '#0b0d12' });
     const n = Math.max(1, Math.floor(w / STRIP.bucketPx));
     const counts = new Float64Array(n);
     for (const note of [...src.notes.sorted, ...src.fixed]) {
@@ -94,15 +91,23 @@ export class Strip {
       counts[i]! += 1;
     }
     const most = Math.max(1, ...counts);
-    for (let i = 0; i < n; i++) {
-      if (!counts[i]) continue;
-      const h = Math.max(1.5, (counts[i]! / most) * full);
-      p.rect(STRIP.edgePx + (i * w) / n, top + full - h, w / n - 0.8, h, COLOR.stripBar);
+    base.width = width;
+    base.height = 2 * height;
+    const top = STRIP.barTop;
+    const full = STRIP.height - STRIP.barTop - STRIP.barBottom;
+    const shown = p.ctx;
+    p.ctx = base.getContext('2d')!;
+    for (const [at, color] of [[0, COLOR.stripAhead], [height, COLOR.stripPassed]] as const) {
+      p.ctx.setTransform(1, 0, 0, 1, 0, at);
+      p.hLine(top + full + 0.5, 1, COLOR.stripFloor, STRIP.edgePx, w);
+      for (let i = 0; i < n; i++) {
+        if (!counts[i]) continue;
+        const h = Math.max(1.5, (counts[i]! / most) * full);
+        p.rect(STRIP.edgePx + (i * w) / n, top + full - h, w / n - 1, h, color);
+      }
+      for (const t of src.reds.slice(1)) if (t > src.from && t < src.to) p.rect(this.xOf(t) - 0.5, top - 2, 1.5, full + 4, COLOR.bpm);
     }
-    for (const t of src.reds.slice(1)) if (t > src.from && t < src.to) p.rect(this.xOf(t) - 0.5, top - 2, 1.5, full + 4, COLOR.bpm);
-    this.base.width = p.canvas.width;
-    this.base.height = p.canvas.height;
-    this.base.getContext('2d')!.drawImage(p.canvas, 0, 0);
+    p.ctx = shown;
     this.stale = false;
     this.last = '';
   }
@@ -122,7 +127,11 @@ export class Strip {
     if (key === this.last) return;
     this.last = key;
     p.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    p.ctx.drawImage(this.base, 0, 0);
+    const { width, height } = p.canvas;
+    const now = p.px(x);
+    p.ctx.clearRect(0, 0, width, height);
+    p.ctx.drawImage(this.base, 0, height, now, height, 0, 0, now, height);
+    p.ctx.drawImage(this.base, now, 0, width - now, height, now, 0, width - now, height);
     p.rect(x0, STRIP.barTop - 3, x1 - x0, STRIP.height - STRIP.barTop - STRIP.barBottom + 6, COLOR.stripView);
     p.rect(x - 1, STRIP.barTop - 5, 2, STRIP.height - STRIP.barTop - STRIP.barBottom + 10, COLOR.stripLine);
     // on top: the line is longer and still shows, and would hide most of 3 px

@@ -9,8 +9,6 @@ export function el(tag: string, cls = '', text = ''): HTMLElement {
   return e;
 }
 
-export const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-
 /** When the finger really touched (performance clock), not when the page got round to it. */
 export function eventTime(e: Event): number {
   const n = performance.now();
@@ -93,10 +91,15 @@ export function pressAndLift(b: HTMLElement, act: Act): void {
 
 /** Where the last finger landed; and where, until when, a second tap counts for nothing. */
 const last = { x: 0, y: 0 };
-const guard = { x: 0, y: 0, until: 0, dead: -1 };
+const guard = { x: 0, y: 0, until: 0, again: 0, end: 0, dead: -1 };
 /** Something else has come up under the finger: the second tap of a double tap was meant for what was there before. */
 export function guardDoubleTap(): void {
-  Object.assign(guard, last, { until: performance.now() + PLAY.guardMs });
+  Object.assign(guard, last, { until: performance.now() + PLAY.guardMs, again: 0 });
+}
+/** The same for a place where somebody may be tapping his way back: he is waited for until he rests, but not for ever. */
+export function guardTaps({ restMs, mostMs }: { restMs: number; mostMs: number }): void {
+  const now = performance.now();
+  Object.assign(guard, last, { until: now + restMs, again: restMs, end: now + mostMs });
 }
 /** This touch has done what it was for: nothing under it gets it, nor the click that follows. */
 export function swallow(e: PointerEvent): void {
@@ -110,6 +113,7 @@ export function watchDoubleTaps(): void {
     guard.dead = -1;
     if (eventTime(e) >= guard.until || Math.hypot(e.clientX - guard.x, e.clientY - guard.y) >= PLAY.guardPx) return;
     swallow(e);
+    if (guard.again) guard.until = Math.min(eventTime(e) + guard.again, guard.end);
   }, true);
   document.addEventListener('click', e => {
     if (e.detail === 0 || (e as PointerEvent).pointerId !== guard.dead) return;

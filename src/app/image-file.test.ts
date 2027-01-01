@@ -52,12 +52,11 @@ describe('the head of a picture', () => {
 });
 
 describe('the part of a picture that is taken', () => {
-  it('large: the middle square of a wide one, no more pixels than allowed, never enlarged', () => {
-    expect(fit({ width: 1920, height: 1080 }, PICTURE.large)).toEqual({ x: 420, y: 0, w: 1080, h: 1080, width: 1080, height: 1080 });
-    const big = fit({ width: 3840, height: 2160 }, PICTURE.large);
-    expect(big).toMatchObject({ x: 840, w: 2160, h: 2160, width: big.height });
-    expect(big.width * big.height).toBeLessThan(PICTURE.large.pixels * 1.01);
-    expect(fit({ width: 1080, height: 1920 }, PICTURE.large)).toMatchObject({ x: 0, y: 0, w: 1080, h: 1920 });
+  it('cover: as it is, no wider than allowed, never enlarged; of a tall one the middle', () => {
+    expect(fit({ width: 1920, height: 1080 }, PICTURE.cover)).toEqual({ x: 0, y: 0, w: 1920, h: 1080, width: 1080, height: 608 });
+    expect(fit({ width: 800, height: 450 }, PICTURE.cover)).toMatchObject({ w: 800, width: 800, height: 450 });
+    expect(fit({ width: 1080, height: 1920 }, PICTURE.cover)).toMatchObject({ x: 0, y: 528, w: 1080, h: 864, width: 1080 });
+    expect(fit({ width: 4800, height: 1000 }, PICTURE.cover)).toMatchObject({ x: 1200, w: 2400, h: 1000, width: 1080, height: 450 });
   });
   it('small: 16:9 as it is', () => {
     expect(fit({ width: 1920, height: 1080 }, PICTURE.small)).toEqual({ x: 0, y: 0, w: 1920, h: 1080, width: 640, height: 360 });
@@ -65,7 +64,7 @@ describe('the part of a picture that is taken', () => {
   });
   it('is never nothing', () => {
     for (const [width, height] of [[1, 1], [16_384, 1], [1, 16_384]] as const)
-      for (const shape of [PICTURE.large, PICTURE.small]) {
+      for (const shape of [PICTURE.cover, PICTURE.small]) {
         const f = fit({ width, height }, shape);
         expect(Math.min(f.w, f.h, f.width, f.height)).toBeGreaterThan(0);
         expect([f.x + f.w <= width, f.y + f.h <= height]).toEqual([true, true]);

@@ -4,6 +4,7 @@
  */
 import { SAVE } from '../data/config';
 import { log } from './log';
+import type { Picture } from './pictures';
 import type { KeptSong } from './song';
 
 /**
@@ -88,10 +89,15 @@ function askToStay(): void {
   }
 }
 
-/** The small picture lies in `files` under a key of its own, so that writing the record does not write it again. */
-const PICTURE_KEY = 'picture/';
-const pictureKey = (key: string): string => PICTURE_KEY + key;
-const pictureKeys = (): IDBKeyRange => IDBKeyRange.bound(PICTURE_KEY, `${PICTURE_KEY}\uffff`);
+/**
+ * The pictures lie in `files` under keys of their own, so that writing the record does not write them again: the small
+ * one of a row (a data URL) and the sharp one of the cover (the bytes of a JPEG). The builds before the covers know nothing
+ * of the latter. It is no Blob: the room of a Blob that was read is given back only when the browser tidies up its memory,
+ * and dropCovers() needs it at once.
+ */
+const SMALL = 'picture/';
+const COVER = 'cover/';
+const under = (prefix: string): IDBKeyRange => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
 
 const done = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
@@ -190,12 +196,17 @@ export class Store {
     if (!db) return new Map();
     try {
       const files = db.transaction('files').objectStore('files');
-      const [keys, urls] = await Promise.all([done(files.getAllKeys(pictureKeys())), done(files.getAll(pictureKeys()))]);
-      return new Map(keys.map((k, i) => [String(k).slice(PICTURE_KEY.length), urls[i] as string]));
+      const [keys, urls] = await Promise.all([done(files.getAllKeys(under(SMALL))), done(files.getAll(under(SMALL)))]);
+      return new Map(keys.map((k, i) => [String(k).slice(SMALL.length), urls[i] as string]));
     } catch (e) {
       log.error('pictures', e);
       return new Map();
     }
+  }
+  /** The sharp picture of one; null = it has none, or an earlier build kept it and it was not opened since. */
+  async cover(key: string): Promise<Blob | null> {
+    const bytes = await this.get<ArrayBuffer>(COVER + key, 'cover');
+    return bytes && new Blob([bytes]);
   }
   /** Only for the moment the page goes away. Also when the last write failed: this is another storage. */
   keepSpare(kept: Kept): void {
@@ -207,13 +218,21 @@ export class Store {
     }
   }
   async file(key: string): Promise<Uint8Array | null> {
+    const blob = await this.get<Blob>(key, 'load');
+    try {
+      return blob && new Uint8Array(await blob.arrayBuffer());
+    } catch (e) {
+      log.error('load', e);
+      return null;
+    }
+  }
+  private async get<T>(key: string, what: string): Promise<T | null> {
     const db = await this.opening;
     if (!db) return null;
     try {
-      const blob = (await done(db.transaction('files').objectStore('files').get(key))) as Blob | undefined;
-      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+      return ((await done(db.transaction('files').objectStore('files').get(key))) as T | undefined) ?? null;
     } catch (e) {
-      log.error('load', e);
+      log.error(what, e);
       return null;
     }
   }
@@ -235,10 +254,12 @@ export class Store {
       t.objectStore('sessions').put(kept);
       // pictures of songs that are gone, also of those that an earlier build has dropped
       const songs = t.objectStore('sessions').getAllKeys();
-      const pictures = t.objectStore('files').getAllKeys(pictureKeys());
-      pictures.onsuccess = guarded(() => {
-        for (const p of pictures.result) if (!songs.result.some(k => pictureKey(String(k)) === p)) t.objectStore('files').delete(p);
-      });
+      for (const prefix of [SMALL, COVER]) {
+        const pictures = t.objectStore('files').getAllKeys(under(prefix));
+        pictures.onsuccess = guarded(() => {
+          for (const p of pictures.result) if (!songs.result.some(k => prefix + String(k) === p)) t.objectStore('files').delete(p);
+        });
+      }
     });
   }
   /**
@@ -258,55 +279,67 @@ export class Store {
         sessions.put({ ...kept, key });
         if (!old.result && bytes) files.put(new Blob([bytes as Uint8Array<ArrayBuffer>]), key);
         if (key === kept.key) return;
-        const file = files.get(kept.key);
-        file.onsuccess = guarded(() => void files.put(file.result, key));
-        const picture = files.get(pictureKey(kept.key));
-        picture.onsuccess = guarded(() => void (picture.result && files.put(picture.result, pictureKey(key))));
+        for (const prefix of ['', SMALL, COVER]) {
+          const file = files.get(prefix + kept.key);
+          file.onsuccess = guarded(() => void (file.result && files.put(file.result, prefix + key)));
+        }
       });
     });
     return ok ? key : null;
   }
   /**
-   * Gives a record what it does not have yet: the names, when an earlier build wrote it, and the picture ('' = none).
+   * Gives a record what it does not have yet: the names, when an earlier build wrote it, and the pictures.
    * It says the same as before about its edits. A failure is only noted: nothing the mapper has made is lost with it.
    */
-  async complete(key: string, { title, artist }: Pick<Kept, 'title' | 'artist'>, picture: string): Promise<void> {
+  async complete(key: string, { title, artist }: Pick<Kept, 'title' | 'artist'>, picture: Picture | null): Promise<void> {
     const db = await this.opening;
     if (!db) return;
-    try {
-      await this.change(db, (t, guarded) => {
-        const files = t.objectStore('files');
-        const sessions = t.objectStore('sessions');
-        const record = sessions.get(key) as IDBRequest<Kept | undefined>;
-        const there = files.getKey(pictureKey(key));
-        there.onsuccess = guarded(() => {
-          const k = record.result && upgraded(record.result);
-          if (!k) return;
-          if (!k.title) sessions.put({ ...k, title, artist });
-          if (picture && there.result === undefined) files.put(picture, pictureKey(key));
+    const cover = picture?.fresh ? await picture.cover?.arrayBuffer() : undefined;
+    // each by itself: where there is no room for the sharp one, the small one still has some
+    for (const [prefix, data] of [[SMALL, picture?.small], [COVER, cover]] as const) {
+      try {
+        await this.change(db, (t, guarded) => {
+          const files = t.objectStore('files');
+          const sessions = t.objectStore('sessions');
+          const record = sessions.get(key) as IDBRequest<Kept | undefined>;
+          const there = files.getKey(prefix + key);
+          there.onsuccess = guarded(() => {
+            const k = record.result && upgraded(record.result);
+            if (!k) return;
+            if (!k.title) sessions.put({ ...k, title, artist });
+            // a fresh cover also goes over one that could not be shown
+            if (data && (prefix === COVER || there.result === undefined)) files.put(data, prefix + key);
+          });
         });
-      });
-    } catch (e) {
-      log.error('complete', e);
+      } catch (e) {
+        log.error('complete', e);
+      }
     }
   }
   /** All of a change or nothing. What it does in answer to a request has to be `guarded`. */
   private change(db: IDBDatabase, change: Changing): Promise<void> {
     const t = db.transaction(['files', 'sessions'], 'readwrite');
+    let why: unknown;
     change(t, then => () => {
       try {
         then();
       } catch (e) {
-        log.error('keep', e);
+        log.error('keep', (why = e));
         t.abort();
       }
     });
-    return finished(t);
+    return finished(t).catch(e => Promise.reject(why ?? e));
   }
-  /** The same for what the mapper has made: whether it worked is on the screens. */
+  /**
+   * The same for what the mapper has made: whether it worked is on the screens. When there is no room, the sharp pictures
+   * make some: they are made anew when a song is opened.
+   */
   private async write(db: IDBDatabase, change: Changing): Promise<boolean> {
     try {
-      await this.change(db, change);
+      await this.change(db, change).catch(async e => {
+        if ((e as DOMException | null)?.name !== 'QuotaExceededError' || !(await this.dropCovers(db))) throw e;
+        await this.change(db, change);
+      });
       if (!this.works) this.set(true);
       askToStay();
       return true;
@@ -315,5 +348,11 @@ export class Store {
       this.set(false);
       return false;
     }
+  }
+  /** False when there are none. */
+  private async dropCovers(db: IDBDatabase): Promise<boolean> {
+    const count = await done(db.transaction('files').objectStore('files').count(under(COVER)));
+    if (count) await this.change(db, t => void t.objectStore('files').delete(under(COVER)));
+    return count > 0;
   }
 }

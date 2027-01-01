@@ -5,12 +5,13 @@ import { GRID, RATE } from '../core/numbers';
 import { EDIT, FRAMES, PLAY, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import type { Clip } from '../view/clip';
-import { $, type Act, BACK, el, eventTime, press as pressAnywhere, pressAndLift, type Repeat } from '../view/dom';
+import { $, type Act, el, eventTime, press as pressAnywhere, pressAndLift, type Repeat } from '../view/dom';
 import { EditDrawer } from '../view/edit-draw';
 import { clamp, type EditView } from '../view/edit-view';
 import { Frames } from '../view/frames';
 import { Gestures } from '../view/gestures';
 import { HitLight } from '../view/hit-light';
+import { ICON, iconButton, reword, tile } from '../view/look';
 import { Paint } from '../view/paint';
 import { PlayDrag } from '../view/play-drag';
 import { type PlayChart, PlayDrawer } from '../view/play-draw';
@@ -24,6 +25,7 @@ import { warmUp } from './song-sound';
 import type { OpenChart, Song } from './song';
 
 type Tool = keyof typeof TEXT.tools;
+const TOOL_ICON: Record<Tool, string> = { copy: ICON.copy, paste: ICON.paste, del: ICON.remove, flip: ICON.flip };
 
 interface Current {
   song: Song;
@@ -135,15 +137,16 @@ export class Work {
 
   // ---- buttons ----
   private buildButtons(): void {
-    $('workBack').innerHTML = BACK;
-    $('workBack').setAttribute('aria-label', TEXT.back);
+    iconButton($('workBack'), ICON.back, TEXT.back);
     $('workBack').addEventListener('click', () => this.on.back());
     $('workExport').textContent = TEXT.export;
     $('workExport').addEventListener('click', () => this.on.export());
-    $('undo').textContent = TEXT.undo;
-    $('redo').textContent = TEXT.redo;
-    $('stopBack').textContent = TEXT.stopBack;
-    $('stopHere').textContent = TEXT.stopHere;
+    tile($('undo'), ICON.undo, TEXT.undo);
+    tile($('select'), ICON.select, TEXT.select);
+    tile($('redo'), ICON.redo, TEXT.redo);
+    tile($('play'), ICON.play, TEXT.play);
+    tile($('stopBack'), ICON.toStart, TEXT.stopBack);
+    tile($('stopHere'), ICON.pause, TEXT.stopHere);
     $('tick').textContent = TEXT.tick;
     $('sv').textContent = TEXT.sv;
     // The two footers lie in the same place: right after they changed, a press there was meant for the other one.
@@ -170,10 +173,10 @@ export class Work {
     };
     press($('undo'), () => this.travel(false));
     press($('redo'), () => this.travel(true));
-    $('select').textContent = TEXT.select;
     press($('select'), () => this.setSelect(!this.cur?.gestures.select.on));
     for (const name of Object.keys(TEXT.tools) as Tool[]) {
-      const b = el('button', '', TEXT.tools[name]) as HTMLButtonElement;
+      const b = el('button', 'tile side') as HTMLButtonElement;
+      tile(b, TOOL_ICON[name], TEXT.tools[name]);
       b.dataset.tool = name;
       this.tools.set(name, b);
       $('tools').append(b);
@@ -202,12 +205,14 @@ export class Work {
       this.showSettings();
       this.invalidate();
     };
+    for (const [id, name] of [['slower', TEXT.speed], ['faster', TEXT.speed], ['rateLess', TEXT.rate], ['rateMore', TEXT.rate]] as const) {
+      const less = id === 'slower' || id === 'rateLess';
+      iconButton($(id), less ? ICON.minus : ICON.plus, `${name} ${less ? '−' : '+'}`);
+    }
     step($('slower'), speed(-tenth), { afterMs, everyMs: () => repeatMs });
     step($('faster'), speed(tenth), { afterMs, everyMs: () => repeatMs });
-    for (const [id, name, d] of [['rateLess', '−', -RATE.step], ['rateMore', '+', RATE.step]] as const) {
-      $(id).setAttribute('aria-label', `${TEXT.rate} ${name}`);
+    for (const [id, d] of [['rateLess', -RATE.step], ['rateMore', RATE.step]] as const)
       step($(id), () => this.setRate(this.rate + d), { afterMs, everyMs: () => (PLAY.rate.restAt.includes(this.rate) ? PLAY.rate.restMs : repeatMs) });
-    }
     // The value: 1.00x, and back again. In EDIT it is there only when it is not 1.00x, and PLAY takes its place then.
     for (const id of ['rate', 'rateEdit']) pressAndLift($(id), unless((_at, x) => this.toggleRate(x)));
     press($('sv'), () => {
@@ -454,7 +459,8 @@ export class Work {
       mark: () => (this.player ? null : gestures.select.span),
     };
     $('where').firstElementChild!.textContent = song.nameOf(index) || '—';
-    $('lock').textContent = open.editable ? '' : TEXT.viewOnly;
+    $('lock').replaceChildren();
+    if (!open.editable) tile($('lock'), ICON.lock, TEXT.viewOnly);
     $<HTMLButtonElement>('select').disabled = !open.editable;
     this.setSelect(false);
     this.showUndo();
@@ -549,7 +555,7 @@ export class Work {
     if (this.root.classList.contains('play') !== play) this.quiet = this.pressX === null ? { all: performance.now() + PLAY.guardMs, until: 0, x: NaN } : { all: 0, until: performance.now() + PLAY.guardMs, x: this.pressX };
     this.root.classList.toggle('play', play);
     this.moving = false;
-    $('play').textContent = TEXT.play;
+    reword($('play'), TEXT.play);
     this.showStatus();
     this.showSettings();
     this.layout();
@@ -561,7 +567,7 @@ export class Work {
       // it starts in a moment by itself; and a double tap is one press
       if (sound.settled || performance.now() - this.starting < PLAY.guardMs) return;
       this.starting = 0; // pressed again while the song is being opened: never mind
-      $('play').textContent = TEXT.play;
+      reword($('play'), TEXT.play);
       return;
     }
     const turn = (this.starting = performance.now() || 1);
@@ -571,19 +577,19 @@ export class Work {
     view.stopFling(); // from the row that is there now, not from where it was going
     if (view.view !== view.line) view.jump(view.line);
     this.invalidate();
-    if (!sound.settled) $('play').textContent = TEXT.loading;
+    if (!sound.settled) reword($('play'), TEXT.loading);
     const t0 = performance.now();
     const { awakeMs } = audio;
     const [buffer, heard] = await Promise.all([sound.ready, audio.ready()]);
     const t1 = performance.now();
     if (heard && audio.awakeMs < WAIT.coldMs && this.starting === turn) {
-      $('play').textContent = TEXT.waiting;
+      reword($('play'), TEXT.waiting);
       await audio.settled();
     }
     if (this.starting !== turn || this.cur !== cur) return;
     this.starting = 0;
     if (document.hidden) {
-      $('play').textContent = TEXT.play;
+      reword($('play'), TEXT.play);
       return;
     }
     log.plays++;

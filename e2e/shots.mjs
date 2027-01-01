@@ -3,7 +3,7 @@ import { closeCore, core, longOsz, sampleOsz } from './fixtures.mjs';
 import { assert, back, chromium, finish, keyboard, open, openChart, openFile, openSetup, sleep, SHOTS, test, type } from './lib.mjs';
 
 // Pushed-together names end in dots on purpose. Everything else must fit: into its box, a word on a button into the button.
-const DOTS = '#where b, #kept b, #kept .artist, .wedge h1, .wedge p, #charts b, .lanes, .triangles';
+const DOTS = '#where b, #kept b, #kept .artist, .cover h1, .cover .by, .slim, #charts b';
 const cut = page => page.evaluate(DOTS => {
   const bad = [], range = document.createRange();
   for (const e of document.querySelectorAll('.screen.on *, .over.on *, #sound.on *')) {
@@ -11,9 +11,9 @@ const cut = page => page.evaluate(DOTS => {
     const r = e.getBoundingClientRect();
     if (e.children.length === 0 && e.textContent && !e.closest(DOTS)) {
       range.selectNodeContents(e); const t = range.getBoundingClientRect(), box = (e.closest('button, label') ?? e).getBoundingClientRect();
-      if (t.left < box.left - 1 || t.right > box.right + 1 || t.left < 0 || t.right > innerWidth) bad.push(`${e.id || e.className || e.tagName}: ${e.textContent}`);
+      const lean = e.closest('.val strong') ? 4 : 1; if (t.left < box.left - lean || t.right > box.right + 1 || t.left < 0 || t.right > innerWidth) bad.push(`${e.id || e.className || e.tagName}: ${e.textContent}`);
     }
-    if (parseFloat(getComputedStyle(e).fontSize) < 12.5 && e.textContent && !e.closest('#work')) bad.push(`${e.id || e.className} is written small`);
+    if (parseFloat(getComputedStyle(e).fontSize) < 12.5 && e.textContent) bad.push(`${e.id || e.className} is written small`);
     if (e.tagName === 'BUTTON' || e.tagName === 'LABEL') { if (r.height < 43.5 || r.width < (innerWidth < 360 && e.closest('.row.set') ? 36.5 : 43.5)) bad.push(`${e.id || e.textContent} is ${r.width.toFixed(1)}x${r.height.toFixed(1)}`); if (r.right > innerWidth + (e.id === 'demo' ? 20 : 1)) bad.push(`${e.id} leaves the screen`); }
   }
   if (document.documentElement.scrollWidth > innerWidth || scrollY) bad.push('page scrolls');

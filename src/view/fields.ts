@@ -7,9 +7,8 @@ import { el, eventTime } from './dom';
 import { ICON } from './look';
 import { Rail } from './slider';
 
-const svg = (path: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-const UNDO = svg('M9 5L4.5 9.5 9 14M5 9.500h9a5.500 5.500 0 0 1 0 11h-3');
-const REDO = svg('M15 5l4.500 4.500L15 14M19 9.500h-9a5.500 5.500 0 0 0 0 11h3');
+/** how much of the top of the scrolled part the slim head covers, see look.css */
+const headOf = (box: Element): number => (box.querySelector('.cover') ? parseFloat(getComputedStyle(box).getPropertyValue('--slim')) : 0);
 
 function button(cls = '', text = ''): HTMLButtonElement {
   const b = el('button', cls, text) as HTMLButtonElement;
@@ -20,11 +19,13 @@ function button(cls = '', text = ''): HTMLButtonElement {
 /** Puts a changed value back to that of the file. Pressed once more it takes that back, so a slip costs nothing. */
 class Back {
   readonly button = button('undo');
+  private readonly icon = el('span', 'icon-of');
   private again: (() => void) | null = null;
   private at = 0;
 
   /** `reset` returns how to take it back, or null when it was refused */
   constructor(reset: () => (() => void) | null, after: () => void) {
+    this.button.append(this.icon);
     // the field keeps the keyboard
     this.button.addEventListener('pointerdown', e => e.preventDefault());
     this.button.addEventListener('click', () => {
@@ -42,13 +43,15 @@ class Back {
   forget(): void {
     this.again = null;
   }
-  show(changed: boolean, original = ''): void {
+  show(changed: boolean): void {
     if (changed) this.again = null;
     const { button: b, again } = this;
-    b.classList.toggle('on', changed || again !== null);
-    b.innerHTML = changed ? UNDO : REDO;
-    b.setAttribute('aria-label', changed ? TEXT.toFile : TEXT.again);
-    if (changed && original) b.append(original);
+    const on = changed || again !== null;
+    b.classList.toggle('on', on);
+    b.disabled = !on;
+    this.icon.innerHTML = changed ? ICON.undo : ICON.redo;
+    if (on) b.setAttribute('aria-label', changed ? TEXT.toFile : TEXT.again);
+    else b.removeAttribute('aria-label');
   }
 }
 
@@ -78,8 +81,9 @@ export function showWritten(at: Element | null): void {
   const line = parseFloat(getComputedStyle(copy).lineHeight) + 2 * parseFloat(getComputedStyle(copy).paddingTop);
   copy.remove();
   const seen = box.getBoundingClientRect();
+  const top = seen.top + headOf(box);
   if (bottom > seen.bottom) box.scrollTop += bottom - seen.bottom;
-  else if (bottom - line < seen.top) box.scrollTop -= seen.top - bottom + line;
+  else if (bottom - line < top) box.scrollTop -= top - bottom + line;
 }
 
 export class TextField {
@@ -203,7 +207,7 @@ export interface NumberSource {
 export const oneDigit = (v: number): string => (Number.isInteger(Math.round(v * 1e6) / 1e5) ? v.toFixed(1) : String(v));
 
 export class NumberField {
-  readonly root = el('div', 'number panel');
+  readonly root = el('div', 'dial number');
   private readonly value = el('strong');
   private readonly track = el('div', 'track');
   private readonly rail = new Rail(true);
@@ -215,19 +219,20 @@ export class NumberField {
       from.reset();
       return () => from.set(value);
     }, () => this.done());
-    const head = el('div', 'head');
-    head.append(el('b', '', label), this.value, this.back.button);
-    const minus = button('', '−');
-    const plus = button('', '+');
+    // all of the value is the way back, once it was changed
+    this.back.button.classList.add('val');
+    this.back.button.prepend(el('b', '', label), this.value);
+    const minus = button('step');
+    const plus = button('step');
+    minus.innerHTML = ICON.minus;
+    plus.innerHTML = ICON.plus;
     minus.setAttribute('aria-label', `${label} −`);
     plus.setAttribute('aria-label', `${label} +`);
     this.steps(minus, -1);
     this.steps(plus, 1);
     this.track.append(this.rail.root);
     this.slide();
-    const line = el('div', 'line');
-    line.append(minus, this.track, plus);
-    this.root.append(head, line);
+    this.root.append(this.back.button, minus, this.track, plus);
   }
 
   private set(value: number): void {
@@ -243,8 +248,9 @@ export class NumberField {
   show(): void {
     const { value, original, changed } = this.from.get();
     this.value.textContent = oneDigit(value);
+    this.value.classList.toggle('long', this.value.textContent.length > 3);
     this.root.classList.toggle('changed', changed);
-    this.back.show(changed, oneDigit(original));
+    this.back.show(changed);
     const at = (v: number): number => Math.min(OSU.maxDifficulty, Math.max(0, v)) / OSU.maxDifficulty;
     this.rail.show(at(value), at(original));
   }
@@ -361,28 +367,27 @@ export class NumberField {
   }
 }
 
-/** One row of chips, 4K to 10K. The one of the file (or of the source) has a dot, so a tap on it is the way back. */
+/** One row of chips, 4K to 10K. The one of the file (or of the source) is underlined, so a tap on it is the way back. */
 export class KeyChips {
-  readonly root = el('div', 'field keys panel');
+  readonly root = el('div', 'field keys');
   private readonly note = el('em');
   private readonly chips: HTMLButtonElement[] = [];
 
   constructor(label: string, choose: (keys: number) => void) {
     const head = el('div', 'head');
     head.append(el('b', '', label), this.note);
-    const line = el('div', 'line');
+    const cells = el('div', 'cells');
     const { min, max } = OSU.editableKeys;
     for (let k = min; k <= max; k++) {
-      const b = button();
-      b.append(el('i', '', String(k)));
+      const b = button('', String(k));
       b.setAttribute('aria-label', `${k}K`);
       b.addEventListener('click', () => choose(k));
       this.chips.push(b);
-      line.append(b);
+      cells.append(b);
     }
-    this.root.append(head, line);
+    this.root.append(head, cells);
   }
-  /** `original` = the one with the dot, null = none has it. `why` they cannot be used: only a lock shows it. Or else a `note` */
+  /** `original` = the underlined one, null = none has it. `why` they cannot be used: only a lock shows it. Or else a `note` */
   show(value: number, original: number | null, why = '', note = ''): void {
     this.note.innerHTML = why ? ICON.lock : '';
     if (why) {

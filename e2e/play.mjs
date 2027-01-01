@@ -125,14 +125,14 @@ run('SV on and off while playing: time and sound go on, SPEED counts only with i
 });
 
 const level = page => page.evaluate(() => [...document.querySelectorAll('#sound .level strong')].map(e => +e.textContent));
-const waitText = page => page.locator('#sound .head strong').innerText();
+const waitText = page => page.locator('#sound .wait strong').innerText();
 for (const [width, height, dpr] of SIZES)
   run(`the sound panel on every screen: 48 px, above the line, and the tap that closes it does nothing else, ${width}x${height}`, { width, height, dpr }, async c => {
     const { page, T } = c, isOpen = () => page.evaluate(() => document.querySelector('#sound').classList.contains('on')), icon = s => `${s} [data-sound]`, on = s => page.locator(`${s}.on`).count();
     const look = async s => { await T.tapEl(icon(s)); await sleep(450); assert(await isOpen(), s); const b = await page.evaluate(s => { const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; }; return { icon: r(document.querySelector(`${s} [data-sound]`)), panel: r(document.querySelector('#sound .levels')), all: [...document.querySelectorAll('#sound button, #sound .track')].map(e => [e.getAttribute('aria-label') || e.className, ...r(e)]) }; }, s);
       assert(b.icon[2] >= 48 && b.icon[3] >= 48, `${s} icon ${b.icon}`); assert.strictEqual(b.all.length, 6); for (const [name, x, y, w, h] of b.all) assert(h >= 48 && w >= 48 && x >= 0 && x + w <= width && y >= 0 && y + h <= height, `${name} ${x} ${w}x${h}`);
       if (s === '#work') assert(b.panel[1] >= b.icon[1] + 44 && b.panel[1] + b.panel[3] < height); else assert(b.panel[1] >= 0 && b.panel[1] + b.panel[3] <= b.icon[1], 'above the buttons, near the thumbs'); return b; };
-    await look('#home'); await T.tapEl('#home .fb[data-report]'); await sleep(200); assert(!await isOpen()); assert(await on('#home'), 'the button under the tap was not pressed'); await sleep(420);
+    await look('#home'); await T.tapEl('#home .tile[data-report]'); await sleep(200); assert(!await isOpen()); assert(await on('#home'), 'the button under the tap was not pressed'); await sleep(420);
     await openFile(page, bpm.path); await sleep(420); await look('#list'); await T.tap(width / 2, 90); await sleep(200); assert(!await isOpen()); assert(await on('#list'), 'nor the row under the shade'); await sleep(420);
     await look('#list'); await T.tapEl('#listExport'); await sleep(200); assert(!await isOpen()); assert(!await on('#sheet'), 'nor the main button'); await sleep(420);
     for (const [to, s] of [['#listExport', '#sheet'], ['#charts .gear', '#setup'], ['#toInfo', '#info'], ['#toMake', '#make']]) { await page.locator(to).first().tap(); await sleep(420); await look(s); await T.tap(width / 2, 30); await sleep(420); assert(!await isOpen() && await on(s), s); await page.locator(s === '#sheet' ? '#sheetClose' : `${s}Back`).tap(); await sleep(420); }
@@ -148,7 +148,7 @@ run('sliders go along with the finger, up and down is not meant, and everything 
   const { page, T, context } = c; await start(c, bpm); await T.tapEl('#work [data-sound]'); await sleep(420); const track = n => page.locator('#sound .track').nth(n).boundingBox();
   let b = await track(0); await T.tap(b.x + 40, b.y + 24); assert.deepStrictEqual(await level(page), [100, 100, 100], 'a touch alone'); await T.drag(b.x + 100, b.y + 24, b.x + 100 - b.width * .4 - 6, b.y + 24); const [m] = await level(page); assert(Math.abs(m - 60) <= 1, `Master ${m}`);
   b = await track(1); await T.drag(b.x + 120, b.y + 24, b.x + 126, b.y + 120); assert.strictEqual((await level(page))[1], 100, 'a swipe up or down'); await T.drag(b.x + b.width, b.y + 24, b.x - 30, b.y + 40); assert.strictEqual((await level(page))[1], 0);
-  b = await track(3); await T.drag(b.x + 20, b.y + 24, b.x + 20 + b.width / 2 + 6, b.y + 24); assert(Math.abs(parseInt(await waitText(page)) - 400) <= 5); const w = parseInt(await waitText(page)); await T.tapEl('#sound .line button:last-child'); await T.tapEl('#sound .line button:last-child'); await T.tapEl('#sound .line button:first-child'); assert.strictEqual(await waitText(page), `${w + 5} ms`);
+  b = await track(3); await T.drag(b.x + 20, b.y + 24, b.x + 20 + b.width / 2 + 6, b.y + 24); assert(Math.abs(parseInt(await waitText(page)) - 400) <= 5); const w = parseInt(await waitText(page)); await T.tapEl('#sound .wait .step:last-child'); await T.tapEl('#sound .wait .step:last-child'); await T.tapEl('#sound .wait .val + .step'); assert.strictEqual(await waitText(page), `${w + 5} ms`);
   const kept = await level(page); await page.close(); const d = await open(browser, { context }); assert.deepStrictEqual(await level(d.page), kept); assert.strictEqual(await waitText(d.page), `${w + 5} ms`); assert.deepStrictEqual(await d.page.locator('#home [data-sound]').getAttribute('data-sound'), 'loud');
 });
 for (const [offset, want] of [[215, 215], [137, 137], [-120, 0]])

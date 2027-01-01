@@ -174,7 +174,7 @@ run('play, seek, stop here and stop back; touches while playing write nothing; t
 });
 run('the wait moves only the picture and is not in the file; speed and tick switch while playing; the song ends by itself', { host: 'saves' }, async c => {
   const { page, T } = c;
-  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#work [data-sound]'); const track = page.locator('#sound .line .track');
+  await start(c); await T.goTo(5000); await T.tapEl('#play'); await T.playing(); await T.tapEl('#work [data-sound]'); const track = page.locator('#sound .wait .track');
   const b = await track.boundingBox(); await T.drag(b.x + 10, b.y + 24, b.x + b.width + 16, b.y + 24);
   // how far the drawn time is behind the song time of the sound (whole frames and audio blocks make it a little uneven)
   const lag = () => page.evaluate(async () => { const w = window.__app.work, all = []; for (let i = 0; i < 21; i++) { await new Promise(requestAnimationFrame); all.push(w.player.clock.songTime(window.__audio.now()) - w.playTime); } return all.sort((a, b) => a - b)[10]; });

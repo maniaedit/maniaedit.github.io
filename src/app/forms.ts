@@ -1,10 +1,11 @@
 /** The screens behind the list: settings of a difficulty, of the whole song, and a new difficulty. Everything counts at once. */
 import { OSU } from '../core/numbers';
+import { starText } from '../core/stars';
 import { FORM } from '../data/config';
 import { FIELD, PROBLEM, READ_ONLY, TEXT } from '../data/text.ko';
 import { $, el, guardDoubleTap } from '../view/dom';
 import { KeyChips, NumberField, TextField, type TextSource } from '../view/fields';
-import { backButton, face, ICON } from '../view/look';
+import { Cover, ICON, iconButton, ratedField, tile } from '../view/look';
 import { clockText, parseClock } from './notes';
 import { factsOf } from './rows';
 import { type ChartValues, romanised, type Settings, type SongValues, type Values } from './settings';
@@ -83,6 +84,8 @@ export interface FormsOn {
 
 export class Forms {
   private readonly ask = new Ask();
+  readonly covers: Record<'setup' | 'info' | 'make', Cover>;
+  private readonly star = el('strong');
   private song!: Song;
   private index = 0;
   // --- the new difficulty that is being thought up ---
@@ -94,15 +97,18 @@ export class Forms {
   private name: string | null = null;
 
   constructor(private readonly on: FormsOn) {
-    for (const [id, head] of [['setup', TEXT.setup], ['info', TEXT.info], ['make', TEXT.make]] as const) {
-      backButton($(`${id}Back`), TEXT.back);
+    const cover = (id: 'setup' | 'info' | 'make'): Cover => {
+      iconButton($(`${id}Back`), ICON.back, TEXT.back);
       $(`${id}Back`).addEventListener('click', () => on.back(id === 'setup' ? this.index : undefined));
-      $(id).querySelector('h1')!.textContent = head;
-    }
-    face($('setupRemove'), ICON.remove, TEXT.remove);
-    face($('setupCopy'), ICON.copy, TEXT.copy);
-    face($('setupOpen'), ICON.edit, TEXT.openChart);
-    face($('makeGo'), ICON.make, TEXT.makeNow);
+      return new Cover($(id).querySelector('.cover')!, TEXT[id]);
+    };
+    this.covers = { setup: cover('setup'), info: cover('info'), make: cover('make') };
+    $('setupStar').innerHTML = ICON.star;
+    $('setupStar').append(this.star);
+    tile($('setupRemove'), ICON.remove, TEXT.remove);
+    tile($('setupCopy'), ICON.copy, TEXT.copy);
+    tile($('setupOpen'), ICON.edit, TEXT.openChart);
+    tile($('makeGo'), ICON.make, TEXT.makeNow);
     $('setupOpen').addEventListener('click', () => on.open(this.index));
     $('setupCopy').addEventListener('click', () => this.openMake(this.song, 'copy', this.index));
     $('setupRemove').addEventListener('click', () => {
@@ -119,6 +125,12 @@ export class Forms {
     return `${n.toLocaleString('en-US')} ${TEXT.notes}`;
   }
 
+  /** From its top. What is not on the screen does not scroll, so that comes second. */
+  private show(screen: 'setup' | 'info' | 'make'): void {
+    this.on.go(screen);
+    $(screen).querySelector('.scroll')!.scrollTop = 0;
+  }
+
   // ---- one difficulty ----
   openSetup(song: Song, index: number): void {
     this.song = song;
@@ -127,22 +139,36 @@ export class Forms {
     const box = $('setupFields');
     const edited = (): void => this.on.edited();
     const name = new TextField(FIELD.name, nameOf(settings), edited);
-    name.root.classList.add('panel');
     const numbers = (['hp', 'od'] as const).map(f =>
       new NumberField(FIELD[f], { get: () => settings.get(f), set: v => void settings.set(f, v), reset: () => void settings.reset(f) }, edited));
     const chips = new KeyChips(FIELD.keys, k => this.chooseKeys(k, showKeys));
     const showKeys = (): void => {
       const { value, original } = song.keys(index);
       chips.show(value, original, song.canSetKeys(index) ? '' : this.whyNoKeys());
-      $('setupFacts').textContent = `${value}K  ·  ${factsOf(song, index)}`;
+      $('setupFacts').textContent = `${value}K\u00a0· ${factsOf(song, index)}`;
+      this.rate();
     };
     showKeys();
     for (const f of [name, ...numbers]) f.show();
     box.replaceChildren(name.root, chips.root, ...numbers.map(n => n.root));
-    box.scrollTop = 0;
     $('setupRemove').hidden = !song.isMade(index);
     $<HTMLButtonElement>('setupCopy').disabled = !song.canCopy(index);
-    this.on.go('setup');
+    this.show('setup');
+  }
+  /** The rating of now. It may take its time, so it comes after the rest is on the screen; its place is kept. */
+  private rate(): void {
+    const { song, index } = this;
+    const band = $('setupStar');
+    band.classList.remove('known');
+    setTimeout(() => {
+      if (this.song !== song || this.index !== index || !$('setup').classList.contains('on')) return;
+      const stars = song.stars(index);
+      const doc = song.difficulties.find(d => d.entry.index === index)?.doc;
+      if (stars === null || !doc) return;
+      this.star.textContent = starText(stars);
+      Object.assign(band.style, doc.readOnly.length ? { color: '', background: '' } : ratedField(stars));
+      band.classList.add('known');
+    });
   }
   private whyNoKeys(): string {
     const doc = this.song.difficulties.find(d => d.entry.index === this.index)!.doc!;
@@ -165,7 +191,10 @@ export class Forms {
   openInfo(song: Song): void {
     this.song = song;
     const { info } = song;
-    const edited = (): void => this.on.edited();
+    const edited = (): void => {
+      this.covers.info.of(song.heading);
+      this.on.edited();
+    };
     const text = (f: Exclude<keyof SongValues, 'preview'>): TextField => new TextField(FIELD[f], sourceOf(info, f, same, same), edited, { lines: f === 'tags' });
     const { place } = song;
     let beside: HTMLElement | undefined;
@@ -187,15 +216,8 @@ export class Forms {
     const pair = el('div', 'pair');
     pair.append(creator, source);
     const left = song.leftAlone.length;
-    // upright, for long texts are read and written here
-    const panel = (...inside: HTMLElement[]): HTMLElement => {
-      const e = el('div', 'panel upright');
-      e.append(...inside);
-      return e;
-    };
-    $('infoFields').replaceChildren(...(left ? [el('p', 'warn', `${TEXT.leftAlone} ${left}`)] : []), panel(p), panel(a, ra), panel(t, rt), panel(pair, tags));
-    $('infoFields').scrollTop = 0;
-    this.on.go('info');
+    $('infoFields').replaceChildren(...(left ? [el('p', 'warn', `${TEXT.leftAlone} ${left}`)] : []), p, a, ra, t, rt, pair, tags);
+    this.show('info');
     for (const f of fields) f.fit();
   }
 
@@ -209,10 +231,9 @@ export class Forms {
     const last = song.place?.index;
     this.source = source ?? (last !== undefined && all.includes(last) ? last : (all.find(i => song.isMania(i)) ?? all[0]!));
 
-    const kinds = el('div', 'line two panel');
+    const kinds = el('div', 'cells two');
     for (const [k, label] of [['blank', TEXT.blank], ['copy', TEXT.copy]] as const) {
-      const b = el('button');
-      b.append(el('i', '', label));
+      const b = el('button', '', label);
       b.dataset.kind = k;
       b.addEventListener('click', () => {
         this.kind = k;
@@ -232,7 +253,7 @@ export class Forms {
       this.source = Number(pick.value);
       this.showMake();
     });
-    const from = el('div', 'field panel');
+    const from = el('div', 'field');
     const head = el('div', 'head');
     head.append(el('b', '', TEXT.source));
     const box = el('div', 'box pick');
@@ -257,11 +278,9 @@ export class Forms {
         return () => (this.name = name);
       },
     }, () => this.showGo(), { select: () => this.name === null });
-    this.makeName.root.classList.add('panel');
     $('makeFields').replaceChildren(kinds, ...(all.length > 1 ? [from] : []), this.makeKeys.root, this.makeName.root);
-    $('makeFields').scrollTop = 0;
     this.showMake();
-    this.on.go('make');
+    this.show('make');
   }
   private makeKeys!: KeyChips;
   private makeName!: TextField;

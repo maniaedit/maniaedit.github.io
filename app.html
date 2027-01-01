@@ -10,44 +10,57 @@
   </head>
   <body>
     <div id="app">
-      <div id="backdrop" aria-hidden="true"><i id="homePicture"></i><canvas id="picture"></canvas></div>
-
       <section id="home" class="screen look on">
-        <div class="lanes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="scroll rows">
-          <p id="homeNote" role="status"></p>
-          <h2 id="keptHead" hidden></h2>
-          <div id="kept" class="rows"></div>
+        <div class="scroll">
+          <div id="kept"></div>
+          <div id="noSong" class="pic" aria-hidden="true" hidden></div>
+          <h2 id="keptHead" class="tag" hidden></h2>
         </div>
-        <div class="menu">
-          <label id="pick"><input type="file" id="file" /></label>
-          <button type="button" id="demo"></button>
+        <p id="homeNote" role="status"></p>
+        <p class="warn" data-unkept></p>
+        <div class="ft">
+          <label id="pick" class="tile side go first"><input type="file" id="file" /></label>
+          <button type="button" class="tile" id="demo"></button>
+          <button type="button" class="tile" data-report></button>
+          <button type="button" class="tile" data-sound></button>
         </div>
-        <div class="ft"><span class="warn" data-unkept></span><button type="button" class="fb" data-report></button><button type="button" class="fb" data-sound></button></div>
       </section>
 
       <section id="list" class="screen look">
-        <header class="wedge"><h1 id="listTitle"></h1><p id="listBy"></p><p class="warn" data-unkept></p></header>
-        <div id="charts" class="scroll rows"><button type="button" class="plain" data-report></button></div>
-        <div class="ft"><button type="button" class="bk" id="listBack"></button><button type="button" class="fb" id="toInfo"></button><button type="button" class="fb" id="toMake"></button><button type="button" class="fb" data-sound></button><button type="button" class="fb main" id="listExport"></button></div>
+        <div class="scroll">
+          <header class="cover"></header>
+          <div id="charts"><button type="button" class="plain" data-report></button></div>
+        </div>
+        <p class="warn" data-unkept></p>
+        <div class="ft"><button type="button" class="tile arrow" id="listBack"></button><button type="button" class="tile" id="toInfo"></button><button type="button" class="tile" id="toMake"></button><button type="button" class="tile" data-sound></button><button type="button" class="tile side go" id="listExport"></button></div>
       </section>
 
       <section id="setup" class="screen look form">
-        <header class="wedge"><h1></h1><p id="setupFacts"></p><p class="warn" data-unkept></p></header>
-        <div id="setupFields" class="scroll"></div>
-        <div class="ft"><button type="button" class="bk" id="setupBack"></button><button type="button" class="fb" data-sound></button><button type="button" class="fb" id="setupRemove"></button><button type="button" class="fb" id="setupCopy"></button><button type="button" class="fb main" id="setupOpen"></button></div>
+        <div class="scroll">
+          <header class="cover"></header>
+          <div class="band"><span id="setupStar"></span><p id="setupFacts"></p></div>
+          <div id="setupFields" class="fields"></div>
+        </div>
+        <p class="warn" data-unkept></p>
+        <div class="ft"><button type="button" class="tile arrow" id="setupBack"></button><button type="button" class="tile" data-sound></button><button type="button" class="tile" id="setupRemove"></button><button type="button" class="tile" id="setupCopy"></button><button type="button" class="tile side go" id="setupOpen"></button></div>
       </section>
 
       <section id="info" class="screen look form">
-        <header class="wedge"><h1></h1><p class="warn" data-unkept></p></header>
-        <div id="infoFields" class="scroll"></div>
-        <div class="ft"><button type="button" class="bk" id="infoBack"></button><button type="button" class="fb" data-sound></button></div>
+        <div class="scroll">
+          <header class="cover"></header>
+          <div id="infoFields" class="fields"></div>
+        </div>
+        <p class="warn" data-unkept></p>
+        <div class="ft"><button type="button" class="tile arrow" id="infoBack"></button><button type="button" class="tile" data-sound></button></div>
       </section>
 
       <section id="make" class="screen look form">
-        <header class="wedge"><h1></h1><p class="warn" data-unkept></p></header>
-        <div id="makeFields" class="scroll"></div>
-        <div class="ft"><button type="button" class="bk" id="makeBack"></button><button type="button" class="fb" data-sound></button><button type="button" class="fb main" id="makeGo"></button></div>
+        <div class="scroll">
+          <header class="cover"></header>
+          <div id="makeFields" class="fields"></div>
+        </div>
+        <p class="warn" data-unkept></p>
+        <div class="ft"><button type="button" class="tile arrow" id="makeBack"></button><button type="button" class="tile" data-sound></button><button type="button" class="tile side go" id="makeGo"></button></div>
       </section>
 
       <section id="work" class="screen">
@@ -59,7 +72,7 @@
           <button type="button" class="word edit" id="workExport"></button>
           <button type="button" class="icon speaker" data-sound></button>
         </header>
-        <div id="badges"><span class="lock" id="lock"></span><span class="warn" data-unkept></span><span class="mute" id="mute"></span></div>
+        <div id="badges"><span id="lock"></span><span class="warn" data-unkept></span><span class="mute" id="mute"></span></div>
         <canvas id="strip"></canvas>
         <div id="stage">
           <canvas id="cvBelow"></canvas>
@@ -68,31 +81,31 @@
         <footer class="edit">
           <div class="row chips" id="chips"></div>
           <div class="row tools" id="tools"></div>
-          <div class="row main"><button type="button" id="undo"></button><button type="button" id="select"></button><button type="button" id="redo"></button><div class="split"><button type="button" id="rateEdit"></button><button type="button" id="play" class="go"></button></div></div>
+          <div class="row main"><button type="button" class="tile" id="undo"></button><button type="button" class="tile" id="select"></button><button type="button" class="tile" id="redo"></button><div class="split"><button type="button" class="tile" id="rateEdit"></button><button type="button" class="tile side go" id="play"></button></div></div>
         </footer>
         <footer class="playing">
           <div class="row set">
-            <button type="button" id="tick"></button>
-            <button type="button" id="sv"></button>
-            <div class="stepper speed"><button type="button" id="slower">−</button><span id="speed"></span><button type="button" id="faster">+</button></div>
-            <div class="stepper rate"><button type="button" id="rateLess">−</button><button type="button" id="rate"></button><button type="button" id="rateMore">+</button></div>
+            <button type="button" class="tile" id="tick"></button>
+            <button type="button" class="tile" id="sv"></button>
+            <div class="stepper speed"><button type="button" id="slower"></button><span id="speed"></span><button type="button" id="faster"></button></div>
+            <div class="stepper rate"><button type="button" id="rateLess"></button><button type="button" id="rate"></button><button type="button" id="rateMore"></button></div>
           </div>
-          <div class="row main"><button type="button" id="stopBack"></button><button type="button" id="stopHere" class="go"></button></div>
+          <div class="row main"><button type="button" class="tile side" id="stopBack"></button><button type="button" class="tile side go hollow" id="stopHere"></button></div>
         </footer>
         <div class="inset"></div>
       </section>
 
       <div id="sheet" class="over look" role="dialog" aria-labelledby="sheetHead">
-        <header class="wedge"><h1 id="sheetHead"></h1></header>
-        <div id="sheetList" class="scroll rows"></div>
+        <h1 class="title" id="sheetHead"></h1>
+        <div id="sheetList" class="scroll"></div>
         <div id="sheetEnd"><p id="sheetName"></p><p id="sheetFacts"></p><p id="sheetState" role="status"></p></div>
-        <div class="ft"><button type="button" class="bk" id="sheetClose"></button><button type="button" class="fb" data-sound></button><button type="button" class="fb main" id="sheetSave"></button></div>
+        <div class="ft"><button type="button" class="tile arrow" id="sheetClose"></button><button type="button" class="tile" data-sound></button><button type="button" class="tile side go" id="sheetSave"></button></div>
       </div>
 
       <section id="report" class="screen look">
-        <header class="wedge"><h1></h1></header>
+        <h1 class="title"></h1>
         <textarea id="reportText" readonly spellcheck="false"></textarea>
-        <div class="ft"><button type="button" class="bk" id="reportClose"></button><button type="button" class="fb main" id="reportCopy"></button></div>
+        <div class="ft"><button type="button" class="tile arrow" id="reportClose"></button><button type="button" class="tile side go" id="reportCopy"></button></div>
       </section>
 
       <div id="ask" class="over" role="dialog" aria-labelledby="askText">

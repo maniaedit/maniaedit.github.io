@@ -82,14 +82,14 @@ export interface Shape {
   /** width / height; what lies beyond is cut off on both sides */
   minRatio: number;
   maxRatio: number;
-  /** no more than this in all */
-  pixels: number;
+  /** no wider than this, in px */
+  width: number;
 }
 /** The part around the middle of a picture that is taken, and the size it gets. */
-export function fit({ width, height }: Pick<ImageFile, 'width' | 'height'>, { minRatio, maxRatio, pixels }: Shape): { x: number; y: number; w: number; h: number; width: number; height: number } {
+export function fit({ width, height }: Pick<ImageFile, 'width' | 'height'>, { minRatio, maxRatio, width: most }: Shape): { x: number; y: number; w: number; h: number; width: number; height: number } {
   const w = Math.max(1, Math.min(width, Math.round(height * maxRatio)));
   const h = Math.max(1, Math.min(height, Math.round(w / minRatio)));
-  const scale = Math.min(1, Math.sqrt(pixels / (w * h)));
+  const scale = Math.min(1, most / w);
   const size = (px: number): number => Math.max(1, Math.round(px * scale));
   return { x: Math.floor((width - w) / 2), y: Math.floor((height - h) / 2), w, h, width: size(w), height: size(h) };
 }

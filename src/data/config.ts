@@ -105,6 +105,8 @@ export const PLAY = {
   /** After the buttons changed places, a press this soon and this near is the second one of a double tap: it does nothing. */
   guardMs: 400,
   guardPx: 56,
+  /** On the first screen it waits for such a rest between two taps, and no longer than this. See guardTaps(). */
+  home: { restMs: 700, mostMs: 1500 },
   /** After - or +, a press so soon on the top edge of the buttons below and this near (guardPx) was meant for it: it does nothing. */
   edgeMs: 500,
   edgePx: 10,
@@ -234,24 +236,20 @@ export const PICTURE = {
   maxBytes: 32 * 1024 * 1024,
   maxSide: 16_384,
   maxPixels: 40_000_000,
-  /** behind a screen: a phone held upright shows less than the middle square */
-  large: { minRatio: 0.4, maxRatio: 1, pixels: 2_000_000 },
-  /** of a row on the first screen, kept with the song */
-  small: { minRatio: 1, maxRatio: 16 / 9, pixels: 640 * 360 },
+  /** of the open song, on top of its screens: as wide as a phone needs it to look sharp */
+  cover: { minRatio: 5 / 4, maxRatio: 12 / 5, width: 1080 },
+  /** of a row on the first screen; both are kept with the song */
+  small: { minRatio: 1, maxRatio: 16 / 9, width: 640 },
+  /** behind everything: so small that it is a matter of a moment, blurred and darkened once, and then only stretched */
+  back: { width: 96, height: 54, margin: 6, filter: 'blur(2px) saturate(0.75) brightness(0.2)' },
   quality: 0.8,
 } as const;
 
-/** The screens around the editor. Their colours and sizes are in look.css. */
+/** The screens around the editor. Their colours and sizes are in tokens.css and look.css. */
 export const LOOK = {
-  /** the slide in of a screen is over after this, ms; rows after the so-manyth come together with it */
-  enterMs: 900,
-  enterRows: 10,
-  /** a row of the export list leans by so many px at most: a high one would run into its own words */
-  leanPx: 20,
-  leanTan: 0.2,
-  /** star colours from here on are too dark for the glowing edge of a row */
-  darkFrom: 7.2,
-  /** the rating on light colours: full black, for lazer's weaker one is hard to read this small */
+  /** the slide in of a screen is over after this, ms */
+  enterMs: 300,
+  /** the rating on a field of its colour, as long as that is a light one */
   starInk: '#000',
 } as const;
 
@@ -343,10 +341,12 @@ export const COLOR = {
   red: '#ff5252',
   bpm: '#ff7a7a',
   sv: '#63d18c',
-  stripBar: '#5a6786',
-  stripLit: '#a9b8dc',
-  stripView: 'rgba(77,141,255,0.30)',
-  stripLine: '#dfe7ff',
+  /** the strip: what was played and what is to come, the line they stand on, what is on the screen, and now */
+  stripPassed: 'rgba(255,255,255,0.95)',
+  stripAhead: 'rgba(255,255,255,0.42)',
+  stripFloor: 'rgba(255,255,255,0.30)',
+  stripView: 'rgba(255,255,255,0.22)',
+  stripLine: '#ffd336',
   /** notes by lane: outer, inner and middle lanes; and those of a chart that can only be looked at */
   lanes: ['#ffffff', '#37c9ff', '#ffd336'],
   lanesView: ['#c9ced9', '#329ec6', '#c7a738'],
