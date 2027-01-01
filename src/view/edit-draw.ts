@@ -46,15 +46,10 @@ export class EditDrawer {
     if (end !== null) {
       const top = v.yOf(end);
       const inset = Math.min(7, w / 5);
-      if (st.stroke) p.box(x + inset, top, w - 2 * inset, y - top, 0, { ...st, fill: st.body });
-      else p.rect(x + inset, top, w - 2 * inset, y - top, st.body!);
-      this.head(x, top - h / 2, w, h, st);
+      p.box(x + inset, top, w - 2 * inset, y - top, 0, { ...st, fill: st.body });
+      p.box(x, top - h / 2, w, h, 0, st);
     }
-    this.head(x, y - h / 2, w, h, st);
-  }
-  private head(x: number, y: number, w: number, h: number, st: Look): void {
-    if (st.stroke) this.p.box(x, y, w, h, 3, st);
-    else this.p.head(x, y, w, h, 3, st.fill!);
+    p.box(x, y - h / 2, w, h, 0, st);
   }
 
   private line(t: Tick): [string, number] {
@@ -80,12 +75,6 @@ export class EditDrawer {
     const bottom = v.timeAtY(H);
     const ticks = v.ticks(Math.max(v.from, bottom) - v.beat, Math.min(v.to, v.timeAtY(0)) + v.beat);
     const beatPx = (t: Tick): number => v.grid.sections[t.section]!.beatLength * v.pxPerMs;
-    for (const t of ticks) {
-      if (!(t.n & 1) || beatPx(t) / t.div < EDIT.minBandPx) continue;
-      const row = v.grid.rowOf(t);
-      p.rect(0, v.yOf(row.to), W, (row.to - row.from) * v.pxPerMs, COLOR.rowBand);
-    }
-    for (let l = 1; l < v.lanes; l += 2) p.rect(l * v.laneW, 0, v.laneW, H, COLOR.laneOdd);
     for (const { plan, a } of writers) p.faded(a, () => p.rect(plan.lane * v.laneW, 0, v.laneW, H, COLOR.laneLit));
     for (let l = 1; l < v.lanes; l++) p.vLine(l * v.laneW, COLOR.laneEdge);
     const h = v.noteH();

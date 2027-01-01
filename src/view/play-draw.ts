@@ -39,16 +39,13 @@ export class PlayDrawer {
     const x = all.map(l => p.px(l * laneW + EDIT.notePadX));
     const w = (l: number): number => p.px((l + 1) * laneW - EDIT.notePadX) - x[l]!;
     const h = p.px(EDIT.noteH);
-    const r = 3 * p.dpr;
     this.sprites = {
       key,
       x,
       note: all.map(l =>
         picture(w(l), h, g => {
           g.fillStyle = laneColor(l, lanes);
-          g.beginPath();
-          g.roundRect(0, 0, w(l), h, r);
-          g.fill();
+          g.fillRect(0, 0, w(l), h);
         }),
       ),
       receptor: all.map(l =>
@@ -56,9 +53,7 @@ export class PlayDrawer {
           const lw = p.px(1.5);
           g.strokeStyle = COLOR.receptor;
           g.lineWidth = lw;
-          g.beginPath();
-          g.roundRect(lw / 2, lw / 2, w(l) - lw, h - lw, r);
-          g.stroke();
+          g.strokeRect(lw / 2, lw / 2, w(l) - lw, h - lw);
         }),
       ),
     };
@@ -92,7 +87,6 @@ export class PlayDrawer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     p.rect(0, 0, p.W, p.H, COLOR.bg);
-    for (let l = 1; l < lanes; l += 2) p.rect(l * laneW, 0, laneW, p.H, COLOR.laneOdd);
     for (let l = 1; l < lanes; l++) p.vLine(l * laneW, COLOR.laneEdge);
     let lo = 0;
     let hi = chart.measures.length;

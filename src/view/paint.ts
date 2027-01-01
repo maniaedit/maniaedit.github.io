@@ -31,8 +31,6 @@ export class Paint {
   dpr = 1;
   W = 0;
   H = 0;
-  /** ready-made note heads by colour, then by size */
-  private readonly heads = new Map<string, Map<number, HTMLCanvasElement>>();
   /** how often the phone took everything ready-made away: what keeps some makes it anew when this changes */
   lost = 0;
 
@@ -44,7 +42,6 @@ export class Paint {
     this.ctx = this.top = canvas.getContext('2d', { alpha: false })!;
     canvas.addEventListener('contextrestored', () => {
       this.lost++;
-      this.heads.clear();
     });
   }
 
@@ -92,7 +89,6 @@ export class Paint {
       style.width = `${bw / dpr}px`;
       style.height = `${bh / dpr}px`;
     }
-    if (this.dpr !== dpr) this.heads.clear();
     this.dpr = dpr;
     this.W = width;
     this.H = height;
@@ -125,7 +121,10 @@ export class Paint {
     const x1 = Math.max(x0 + 1, this.px(x + w));
     const y1 = Math.max(y0 + 1, this.px(y + h));
     const r = Math.min(radius * dpr, (x1 - x0) / 2, (y1 - y0) / 2);
-    if (st.fill) {
+    if (st.fill && !r) {
+      ctx.fillStyle = st.fill; // notes are many, and this is the cheaper way
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    } else if (st.fill) {
       ctx.beginPath();
       ctx.roundRect(x0, y0, x1 - x0, y1 - y0, r);
       ctx.fillStyle = st.fill;
@@ -141,27 +140,6 @@ export class Paint {
     ctx.setLineDash(st.dash ? st.dash.map(v => v * dpr) : []);
     ctx.stroke();
     ctx.setLineDash([]);
-  }
-  /** What `box` with a fill alone draws, but the corners are rounded once and not in every frame: notes are many. */
-  head(x: number, y: number, w: number, h: number, radius: number, fill: string): void {
-    const x0 = this.px(x);
-    const y0 = this.px(y);
-    const pw = Math.max(1, this.px(x + w) - x0);
-    const ph = Math.max(1, this.px(y + h) - y0);
-    let sizes = this.heads.get(fill);
-    if (!sizes || sizes.size >= PAINT.headsKept) this.heads.set(fill, (sizes = new Map()));
-    const key = pw * 65_536 + ph;
-    let made = sizes.get(key);
-    if (!made) {
-      made = picture(pw, ph, g => {
-        g.beginPath();
-        g.roundRect(0, 0, pw, ph, Math.min(radius * this.dpr, pw / 2, ph / 2));
-        g.fillStyle = fill;
-        g.fill();
-      });
-      sizes.set(key, made);
-    }
-    this.ctx.drawImage(made, x0, y0);
   }
   label(text: string, x: number, y: number, size: number, color: string, weight = 700, align: CanvasTextAlign = 'center', edge = ''): void {
     const { ctx } = this;

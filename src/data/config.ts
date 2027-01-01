@@ -56,7 +56,6 @@ export const EDIT = {
   chipSidePx: 56,
   /** grid lines closer together than this are left out, the finest first */
   minLinePx: 8,
-  minBandPx: 12,
   /** labels of BPM and SV changes closer than this are left out */
   minLabelPx: 13,
   /** scrollable beats after the last note when the song's length is not known */
@@ -276,8 +275,6 @@ export const FRAMES = {
 export const PAINT = {
   /** pictures that are drawn on both canvases before the upper one goes */
   handOver: 3,
-  /** ready-made notes of one colour: a zoom has about four sizes, but a pinch goes through many */
-  headsKept: 48,
 } as const;
 
 /** `late`: a gap of so many times the median. */
@@ -307,10 +304,9 @@ export const SOUND = {
 export type SoundName = keyof typeof SOUND;
 
 export const COLOR = {
-  bg: '#0d0f14',
-  laneOdd: 'rgba(255,255,255,0.022)',
+  /** the chart, black as in the game */
+  bg: '#000000',
   laneEdge: 'rgba(255,255,255,0.08)',
-  rowBand: 'rgba(255,255,255,0.03)',
   measure: 'rgba(255,255,255,0.62)',
   beat: 'rgba(255,255,255,0.34)',
   /** added to a snap colour for its grid lines */
