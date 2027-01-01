@@ -42,10 +42,15 @@ export class EditDrawer {
     if (end !== null) {
       const top = v.yOf(end);
       const inset = Math.min(7, w / 5);
-      p.box(x + inset, top, w - 2 * inset, y - top, 0, { ...st, fill: st.body });
-      p.box(x, top - h / 2, w, h, 3, st);
+      if (st.stroke) p.box(x + inset, top, w - 2 * inset, y - top, 0, { ...st, fill: st.body });
+      else p.rect(x + inset, top, w - 2 * inset, y - top, st.body!);
+      this.head(x, top - h / 2, w, h, st);
     }
-    p.box(x, y - h / 2, w, h, 3, st);
+    this.head(x, y - h / 2, w, h, st);
+  }
+  private head(x: number, y: number, w: number, h: number, st: Look): void {
+    if (st.stroke) this.p.box(x, y, w, h, 3, st);
+    else this.p.head(x, y, w, h, 3, st.fill!);
   }
 
   private line(t: Tick): [string, number] {

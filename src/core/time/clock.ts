@@ -145,11 +145,14 @@ export class SongClock {
 
 /**
  * Audio clocks advance in steps, which makes scrolling shake. This follows the screen's clock and is pulled gently
- * to the audio clock. The result never goes back.
+ * to the audio clock, by the time that went by and not by the number of frames: so a screen of 120 Hz is as even as
+ * one of 60. The result never goes back.
  */
 export class AudioTimeSmoother {
   private value = 0;
   private lastMs: number | null = null;
+  /** seconds since the start, or since the two clocks were last far apart */
+  private age = 0;
 
   /** Call after play, seek and return from the background: the next reading is taken as it is. */
   reset(): void {
@@ -159,11 +162,16 @@ export class AudioTimeSmoother {
   update(audioSec: number, frameMs: number): number {
     if (this.lastMs === null) {
       this.value = audioSec;
+      this.age = 0;
     } else {
-      const guess = this.value + Math.max(0, frameMs - this.lastMs) / 1000;
+      const { quick, slow, far, jump } = CLOCK.smoothSec;
+      const dt = Math.max(0, frameMs - this.lastMs) / 1000;
+      const guess = this.value + dt;
       const error = audioSec - guess;
-      const next = Math.abs(error) > CLOCK.smoothJumpSec ? audioSec : guess + error * CLOCK.smoothShare;
-      this.value = Math.max(this.value, next);
+      const off = Math.abs(error);
+      this.age = off > far ? 0 : this.age + dt;
+      const share = 1 - Math.exp(-dt / Math.min(slow, Math.max(quick, this.age)));
+      this.value = Math.max(this.value, off > jump ? audioSec : guess + error * share);
     }
     this.lastMs = frameMs;
     return this.value;

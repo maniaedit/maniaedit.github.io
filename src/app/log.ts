@@ -4,31 +4,43 @@ import { LOG } from '../data/config';
 const round = (v: number): number => Math.round(v * 10) / 10;
 const at = (sorted: number[], share: number): number => sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))] ?? 0;
 
-/** Cost of drawing and time between frames while something moves. */
+/** Cost of drawing, time between pictures, and evenness, while something moves. */
 export class FrameStats {
   private readonly cost: number[] = [];
   private readonly gap: number[] = [];
+  private readonly off: number[] = [];
   private lastAt = 0;
   private n = 0;
+  private ticks = 0;
 
-  /** `running` = the frame before this one belonged to the same movement */
-  add(costMs: number, at: number, running: boolean): void {
+  /**
+   * `running` = the frame before this one belonged to the same movement; `free` = it came from the worker;
+   * `moved` = ms the picture went on since then, if it should have gone on by as many as the clock.
+   */
+  add(costMs: number, at: number, running: boolean, free: boolean, moved = NaN): void {
     const i = this.n++ % LOG.maxFrames;
+    if (free) this.ticks++;
     this.cost[i] = costMs;
     this.gap[i] = running && this.lastAt ? at - this.lastAt : NaN;
+    this.off[i] = Math.abs(moved - this.gap[i]!);
     this.lastAt = at;
   }
-  summary(): { frames: number; costMid: number; cost95: number; costMax: number; gapMid: number; gap95: number; slow: number } {
-    const cost = this.cost.slice().sort((a, b) => a - b);
-    const gap = this.gap.filter(v => !Number.isNaN(v)).sort((a, b) => a - b);
+  /** Gaps and evenness in ms, `late` in %: a picture or more was missing. */
+  summary(): { frames: number; ticks: number; costMid: number; cost95: number; costMax: number; gapMid: number; gap95: number; late: number; off95: number } {
+    const sorted = (list: number[]): number[] => list.filter(v => !Number.isNaN(v)).sort((a, b) => a - b);
+    const cost = sorted(this.cost);
+    const gap = sorted(this.gap);
+    const mid = at(gap, 0.5);
     return {
       frames: this.n,
+      ticks: this.ticks,
       costMid: round(at(cost, 0.5)),
       cost95: round(at(cost, 0.95)),
       costMax: round(cost.at(-1) ?? 0),
-      gapMid: round(at(gap, 0.5)),
+      gapMid: round(mid),
       gap95: round(at(gap, 0.95)),
-      slow: gap.filter(v => v > LOG.slowFrameMs).length,
+      late: round((100 * gap.filter(v => v > mid * LOG.late).length) / Math.max(1, gap.length)),
+      off95: Math.round(at(sorted(this.off), 0.95) * 100) / 100,
     };
   }
 }
@@ -45,6 +57,8 @@ export const log = {
   audio: null as { state: string; startMs: number; awakeMs: number; coldMs: number; peak: number; output: number; later: number | null; base: number } | null,
   edit: new FrameStats(),
   play: new FrameStats(),
+  /** ms between the frames of the page and between those of a worker, counted side by side in the last PLAY; 0 = not known */
+  screen: { page: 0, worker: 0 },
   plays: 0,
   seeks: 0,
   /** other rates than 1.00x: changes while playing, and the longest the page stood still to make the first sound, ms */

@@ -11,7 +11,7 @@ import type { Work } from './work';
 const START = new Date().toISOString().slice(0, 16);
 const frames = (s: FrameStats): string => {
   const f = s.summary();
-  return f.frames ? `${f.frames} · draw ${f.costMid}/${f.cost95}/${f.costMax} ms · gap ${f.gapMid}/${f.gap95} ms · slow ${f.slow}` : '-';
+  return f.frames ? `${f.frames} · draw ${f.costMid}/${f.cost95}/${f.costMax} ms · gap ${f.gapMid}/${f.gap95} ms · late ${f.late} % · worker ${f.ticks} page ${f.frames - f.ticks}` : '-';
 };
 
 export function reportText(song: Song | null, work: Work, storage: string): string {
@@ -46,7 +46,9 @@ export function reportText(song: Song | null, work: Work, storage: string): stri
   if (a) out.push(`output ${a.awakeMs ? `awake for ${(a.awakeMs / 1000).toFixed(1)} s` : 'ASLEEP'} at PLAY · settled in ${a.coldMs} ms`);
   out.push(`rate ${rateText(work.rate)} · changes ${log.rate.changes} · longest ${Math.round(log.rate.ms)} ms`);
   out.push(`wait ${prefs.wait} ms · volume ${prefs.master} ${prefs.music} ${prefs.effect} · SV ${prefs.sv ? prefs.speed : 'off'}`);
-  out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · plays ${log.plays} · seeks ${log.seeks}`);
+  out.push(`edit frames ${frames(log.edit)}`, `play frames ${frames(log.play)} · uneven ${log.play.summary().off95} ms`);
+  const ms = (v: number): string => (v ? v.toFixed(1) : '-');
+  out.push(`screen page ${ms(log.screen.page)} worker ${ms(log.screen.worker)} ms · plays ${log.plays} · seeks ${log.seeks}`);
   out.push(`edits +${t.added} (LN ${t.long}) -${t.deleted} · undo ${t.undos} redo ${t.redos} · touches ${t.touches}`);
   out.push(`scroll ${t.scrolls} · pinch ${t.pinches} · smear ${t.smears} · kept ${t.keptTaps} · refused ${t.refused}`);
   out.push(`storage ${storage} · writes ${log.save.ok} ok ${log.save.failed} failed · max ${log.save.ms} ms (build ${log.save.buildMs}) · stays ${log.persisted}`);

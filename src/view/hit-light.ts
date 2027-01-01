@@ -2,21 +2,13 @@
 import { RATE } from '../core/numbers';
 import type { NoteIndex } from '../core/time';
 import { COLOR, PLAY } from '../data/config';
-import type { Paint } from './paint';
+import { type Paint, picture } from './paint';
 
 /** Outer, inner and middle lanes: for 7 lanes white blue white gold white blue white. */
 export function laneColor(lane: number, lanes: number): string {
   const [outer, inner, middle] = COLOR.lanes;
   if (lanes % 2 && lane === (lanes - 1) / 2) return middle;
   return Math.min(lane, lanes - 1 - lane) % 2 ? inner : outer;
-}
-
-export function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): HTMLCanvasElement {
-  const cv = document.createElement('canvas');
-  cv.width = Math.max(1, w);
-  cv.height = Math.max(1, h);
-  draw(cv.getContext('2d')!);
-  return cv;
 }
 
 export interface Lit {
@@ -67,7 +59,7 @@ export class HitLight {
 
   private build(lanes: number, lineY: number): void {
     const { p } = this;
-    const key = `${p.canvas.width}x${p.canvas.height} ${lanes} ${lineY}`;
+    const key = `${p.canvas.width}x${p.canvas.height} ${lanes} ${lineY} ${p.lost}`;
     if (this.key === key) return;
     this.key = key;
     const colors = Array.from({ length: lanes }, (_, l) => laneColor(l, lanes));

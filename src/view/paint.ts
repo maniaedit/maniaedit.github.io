@@ -1,5 +1,7 @@
 /** Canvas 2D in CSS px, with every edge on a whole device pixel so it stays crisp at any density. */
-import { FONT } from '../data/config';
+import { FONT, PAINT } from '../data/config';
+
+type Context = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 export interface Look {
   fill?: string;
@@ -9,14 +11,72 @@ export interface Look {
   body?: string;
 }
 
+/** Something ready-made, in device px. */
+export function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, w);
+  cv.height = Math.max(1, h);
+  draw(cv.getContext('2d')!);
+  return cv;
+}
+
 export class Paint {
-  readonly ctx: CanvasRenderingContext2D;
+  /** where the picture is drawn now */
+  ctx: Context;
+  private readonly top: CanvasRenderingContext2D;
+  private under: OffscreenCanvasRenderingContext2D | null = null;
+  private given = false;
+  /** pictures in a row that were drawn on the one below */
+  private run = 0;
   dpr = 1;
   W = 0;
   H = 0;
+  /** ready-made note heads by colour, then by size */
+  private readonly heads = new Map<string, Map<number, HTMLCanvasElement>>();
+  /** how often the phone took everything ready-made away: what keeps some makes it anew when this changes */
+  lost = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement, opaque = true) {
-    this.ctx = canvas.getContext('2d', { alpha: !opaque })!;
+  /**
+   * `below` lies in the same place under `canvas`. It is given away: a picture on it goes to the screen by itself,
+   * without the page's next frame (Frames). Both are as large, and one look cannot tell which of them is seen.
+   */
+  constructor(readonly canvas: HTMLCanvasElement, private readonly below: HTMLCanvasElement | null = null) {
+    this.ctx = this.top = canvas.getContext('2d', { alpha: false })!;
+    canvas.addEventListener('contextrestored', () => {
+      this.lost++;
+      this.heads.clear();
+    });
+  }
+
+  /** Before a picture. `free`: it shall not wait for the page. */
+  begin(free: boolean): void {
+    if (free && this.openBelow()) {
+      this.run++;
+      this.ctx = this.under!;
+      return;
+    }
+    if (this.run > PAINT.handOver) this.canvas.style.opacity = '';
+    this.run = 0;
+    this.ctx = this.top;
+  }
+  /** After it. The first ones are on both: the upper canvas goes when those below it have surely arrived. */
+  end(): void {
+    if (!this.run || this.run > PAINT.handOver + 1) return;
+    if (this.run > PAINT.handOver) this.canvas.style.opacity = '0'; // not hidden: it still feels the fingers
+    else {
+      this.top.setTransform(1, 0, 0, 1, 0, 0);
+      this.top.drawImage(this.under!.canvas, 0, 0);
+    }
+  }
+  private openBelow(): boolean {
+    if (!this.given && this.below) {
+      this.given = true; // that goes once only
+      const { width, height } = this.canvas;
+      const cv = this.below.transferControlToOffscreen();
+      Object.assign(cv, { width, height });
+      this.under = cv.getContext('2d', { alpha: false });
+    }
+    return this.under !== null && !this.under.isContextLost?.(); // older browsers cannot tell
   }
 
   /** Fits the canvas to its place on the page. True when the size changed. */
@@ -27,8 +87,12 @@ export class Paint {
     const changed = this.canvas.width !== bw || this.canvas.height !== bh || this.dpr !== dpr;
     if (this.canvas.width !== bw) this.canvas.width = bw;
     if (this.canvas.height !== bh) this.canvas.height = bh;
-    this.canvas.style.width = `${bw / dpr}px`;
-    this.canvas.style.height = `${bh / dpr}px`;
+    if (changed && this.under) Object.assign(this.under.canvas, { width: bw, height: bh });
+    for (const { style } of [this.canvas, this.below ?? this.canvas]) {
+      style.width = `${bw / dpr}px`;
+      style.height = `${bh / dpr}px`;
+    }
+    if (this.dpr !== dpr) this.heads.clear();
     this.dpr = dpr;
     this.W = width;
     this.H = height;
@@ -77,6 +141,27 @@ export class Paint {
     ctx.setLineDash(st.dash ? st.dash.map(v => v * dpr) : []);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+  /** What `box` with a fill alone draws, but the corners are rounded once and not in every frame: notes are many. */
+  head(x: number, y: number, w: number, h: number, radius: number, fill: string): void {
+    const x0 = this.px(x);
+    const y0 = this.px(y);
+    const pw = Math.max(1, this.px(x + w) - x0);
+    const ph = Math.max(1, this.px(y + h) - y0);
+    let sizes = this.heads.get(fill);
+    if (!sizes || sizes.size >= PAINT.headsKept) this.heads.set(fill, (sizes = new Map()));
+    const key = pw * 65_536 + ph;
+    let made = sizes.get(key);
+    if (!made) {
+      made = picture(pw, ph, g => {
+        g.beginPath();
+        g.roundRect(0, 0, pw, ph, Math.min(radius * this.dpr, pw / 2, ph / 2));
+        g.fillStyle = fill;
+        g.fill();
+      });
+      sizes.set(key, made);
+    }
+    this.ctx.drawImage(made, x0, y0);
   }
   label(text: string, x: number, y: number, size: number, color: string, weight = 700, align: CanvasTextAlign = 'center', edge = ''): void {
     const { ctx } = this;

@@ -8,8 +8,8 @@
 import type { NoteIndex, ScrollModel, Tick } from '../core/time';
 import { scrollTimeRange } from '../core/time';
 import { COLOR, EDIT } from '../data/config';
-import { type HitLight, laneColor, picture } from './hit-light';
-import type { Paint } from './paint';
+import { type HitLight, laneColor } from './hit-light';
+import { type Paint, picture } from './paint';
 
 export interface PlayChart {
   lanes: number;
@@ -32,7 +32,7 @@ export class PlayDrawer {
 
   private build(lanes: number): Sprites {
     const { p } = this;
-    const key = `${p.canvas.width}x${p.canvas.height} ${lanes}`;
+    const key = `${p.canvas.width}x${p.canvas.height} ${lanes} ${p.lost}`;
     if (this.sprites?.key === key) return this.sprites;
     const laneW = p.W / lanes;
     const all = Array.from({ length: lanes }, (_, l) => l);

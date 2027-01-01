@@ -152,7 +152,7 @@ export const RATE_SOUND = {
   firstSec: 0.3,
   turnSec: 0.2,
   /** ... but on a slow phone no more than what takes so long; leastSec there has to be */
-  turnMs: 12,
+  turnMs: 5,
   leastSec: 0.1,
   aheadSec: 1,
   timerMs: 50,
@@ -249,7 +249,39 @@ export const EXPORT = {
   linkMs: 60_000,
 } as const;
 
-export const LOG = { maxErrors: 8, maxFrames: 1200, slowFrameMs: 25 } as const;
+/** When pictures are drawn (src/view/frames.ts). */
+export const FRAMES = {
+  /** the worker's ticks are taken if their gap is less than this share of the gap between the page's frames ... */
+  faster: 0.6,
+  /** ... and that is no longer than this: a page with fewer than 60 a second is late itself, and more pictures make it later */
+  pageMs: 18,
+  /**
+   * Ticks that turned out too slow (the phone cannot draw so many, or the screen has fewer now) are not tried again
+   * before: each try is a hitch. Twice as long each time, unless they went well for as long as that.
+   */
+  againMs: 2000,
+  againMaxMs: 60_000,
+  /** gaps that count: the mean of the worker's, the median of the page's */
+  count: 12,
+  pageCount: 5,
+  /** no tick at so many looks in a row, one every alarmMs: back to the page's frames */
+  alarmMs: 100,
+  quiet: 2,
+  /** a tick that seems further away than this from the page's clock is taken as now */
+  clockMs: 100,
+  /** the time in the top bar is written no more often than this while it runs */
+  textMs: 90,
+} as const;
+
+export const PAINT = {
+  /** pictures that are drawn on both canvases before the upper one goes */
+  handOver: 3,
+  /** ready-made notes of one colour: a zoom has about four sizes, but a pinch goes through many */
+  headsKept: 48,
+} as const;
+
+/** `late`: a gap of so many times the median. */
+export const LOG = { maxErrors: 8, maxFrames: 1200, late: 1.5 } as const;
 
 /** The built-in practice song: everything in it is computed. */
 export const DEMO = {

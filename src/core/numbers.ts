@@ -113,9 +113,11 @@ export const CLOCK = {
   tickAheadSec: 0.5,
   /** a tick sound later than this is skipped instead of played late */
   tickLateSec: 0.02,
-  /** smoothing of the audio clock: share of the error corrected per frame, and the error that is a real jump */
-  smoothShare: 0.1,
-  smoothJumpSec: 0.05,
+  /**
+   * Smoothing of the audio clock, in seconds: the error is corrected with the time constant `slow`, right after a start
+   * with `quick`. An error that no steps of the clock explain (`far`) is corrected quickly again, a `jump` at once.
+   */
+  smoothSec: { quick: 0.15, slow: 0.5, far: 0.06, jump: 0.15 },
   /** changes of the rate the clock remembers: the picture is behind the sound by the wait for the earphones */
   ratesKept: 64,
 } as const;

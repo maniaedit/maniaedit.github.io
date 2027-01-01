@@ -162,6 +162,44 @@ describe('smoother', () => {
     expect(Math.min(...moves)).toBeGreaterThan(0.006);
     expect(Math.max(...moves)).toBeLessThan(0.0105);
   });
+  /** At so many frames a second, with steps of so many ms: how uneven (95 %, ms in a frame), and how far from the sound after `from` ms. */
+  const run = (hz: number, step: number, from: number, shift = (_ms: number): number => 0): { uneven: number; off: number } => {
+    const uneven: number[] = [];
+    let off = 0;
+    for (let start = 0; start < 10; start++) {
+      const s = new AudioTimeSmoother();
+      const into = (start / 10) * step;
+      let last = -Infinity;
+      for (let i = 0; i < hz * 6; i++) {
+        const t = (i * 1000) / hz;
+        const late = (i * 7919) % 3; // the page reads the clock 0 to 2 ms after the frame began
+        const heard = t + late + shift(t);
+        const v = s.update((Math.floor((heard + into) / step) * step - into) / 1000, t) * 1000;
+        expect(v).toBeGreaterThanOrEqual(last);
+        if (t > from) {
+          uneven.push(Math.abs(v - last - 1000 / hz));
+          off = Math.max(off, Math.abs(v - (t + 1 + shift(t) - step / 2)));
+        }
+        last = v;
+      }
+    }
+    return { uneven: uneven.sort((a, b) => a - b)[Math.floor(uneven.length * 0.95)]!, off };
+  };
+  it.each([60, 120])('is even and with the sound at %i frames a second, however long the steps are', hz => {
+    for (const [step, uneven, off] of [[3, 0.1, 1], [10, 0.15, 2.5], [20, 0.3, 5], [40, 0.65, 9], [100, 1.5, 24]] as const) {
+      const r = run(hz, step, 300);
+      expect(r.uneven, `steps of ${step} ms`).toBeLessThan(uneven);
+      expect(r.off, `steps of ${step} ms`).toBeLessThan(off);
+    }
+  });
+  it('finds the sound again after the clock stood still for a while', () => {
+    const off = (hz: number, gap: number, after: number): number => run(hz, 10, 1000 + gap + after, t => -Math.min(gap, Math.max(0, t - 1000))).off;
+    for (const hz of [60, 120])
+      for (const gap of [30, 50, 100, 400]) {
+        expect(off(hz, gap, 1000), `${gap} ms`).toBeLessThan(12);
+        expect(off(hz, gap, 2500), `${gap} ms`).toBeLessThan(4);
+      }
+  });
   it('takes a jump forward at once, holds on a jump back, and starts anew after reset', () => {
     const s = new AudioTimeSmoother();
     s.update(1, 0);
@@ -174,7 +212,7 @@ describe('smoother', () => {
     const s = new AudioTimeSmoother();
     let v = 0;
     for (let i = 0; i < 1000; i++) v = s.update(1, i * 16);
-    expect(v).toBeLessThan(1 + CLOCK.smoothJumpSec + 0.001);
+    expect(v).toBeLessThan(1 + CLOCK.smoothSec.jump + 0.001);
   });
 });
 

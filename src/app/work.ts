@@ -2,11 +2,12 @@
 import type { Divisor } from '../core/time';
 import { readEntry } from '../core/zip';
 import { GRID, RATE } from '../core/numbers';
-import { EDIT, PLAY, WAIT } from '../data/config';
+import { EDIT, FRAMES, PLAY, WAIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
 import { $, type Act, BACK, el, eventTime, press as pressAnywhere, pressAndLift, type Repeat } from '../view/dom';
 import { EditDrawer } from '../view/edit-draw';
 import { clamp, type EditView } from '../view/edit-view';
+import { Frames } from '../view/frames';
 import { Gestures } from '../view/gestures';
 import { HitLight } from '../view/hit-light';
 import { Paint } from '../view/paint';
@@ -32,7 +33,8 @@ interface Current {
 export class Work {
   private readonly root = $('work');
   private readonly stage = $('stage');
-  private readonly paint = new Paint($<HTMLCanvasElement>('cv'));
+  private readonly paint = new Paint($<HTMLCanvasElement>('cv'), $<HTMLCanvasElement>('cvBelow'));
+  private readonly frames = new Frames(t => this.frame(t));
   private readonly playDrawer = new PlayDrawer(this.paint);
   private readonly light = new HitLight(this.paint);
   private readonly strip: Strip;
@@ -68,10 +70,10 @@ export class Work {
   /** The chart answers no finger that lands before this, nor one that lands beside a finger it did not answer. */
   private chartQuiet = 0;
   private readonly unheard = new Set<number>();
-  private raf = 0;
   private lastFrame = 0;
   private moving = false;
-  private textAt = 0;
+  private textAt = -Infinity;
+  private textTimer: ReturnType<typeof setTimeout> | undefined;
   private wake: { release(): Promise<void> } | null = null;
   readonly totals = { touches: 0, added: 0, deleted: 0, long: 0, scrolls: 0, pinches: 0, smears: 0, keptTaps: 0, refused: 0, undos: 0, redos: 0 };
 
@@ -111,6 +113,12 @@ export class Work {
     const relayout = (): void => this.layout();
     addEventListener('resize', relayout);
     new ResizeObserver(relayout).observe(this.stage);
+    // the phone took the pictures away while the page was out of sight: they are empty now
+    for (const cv of [this.paint.canvas, this.strip.canvas])
+      cv.addEventListener('contextrestored', () => {
+        this.strip.changed();
+        this.layout();
+      });
   }
 
   // ---- buttons ----
@@ -476,6 +484,7 @@ export class Work {
   private setMode(play: boolean): void {
     if (this.root.classList.contains('play') !== play) this.quiet = this.pressX === null ? { all: performance.now() + PLAY.guardMs, until: 0, x: NaN } : { all: 0, until: performance.now() + PLAY.guardMs, x: this.pressX };
     this.root.classList.toggle('play', play);
+    this.moving = false;
     $('play').textContent = TEXT.play;
     this.showStatus();
     this.showSettings();
@@ -532,6 +541,7 @@ export class Work {
     this.playTime = this.startLine;
     this.setMode(true);
     this.lastFrame = 0;
+    this.frames.compare();
     void this.keepAwake();
     this.invalidate();
   }
@@ -548,6 +558,7 @@ export class Work {
     this.strip.release();
     this.drag.drop();
     player.stop();
+    log.screen = { page: this.frames.pageGap, worker: this.frames.tickGap };
     this.player = null;
     this.playChart = null;
     cur.open.view.rate = this.rate; // the picture may not have got there yet
@@ -582,15 +593,15 @@ export class Work {
     this.cur?.open.view.resize(r.width, r.height);
     this.strip.resize(this.root.clientWidth);
     this.lastText = '';
-    if (this.raf) cancelAnimationFrame(this.raf);
-    this.raf = 0;
+    this.frames.cancel();
     this.frame(performance.now()); // at once: a resized canvas is empty
   }
   invalidate(): void {
-    if (!this.raf) this.raf = requestAnimationFrame(t => this.frame(t));
+    // what a finger moves comes with the page's frames: there they are as many as the screen has, and the shorter way
+    const { player, cur } = this;
+    this.frames.next(player ? !player.scrubbing || this.drag.gliding : this.moving && !cur?.gestures.fingers.size && !this.strip.busy);
   }
   private frame(t: number): void {
-    this.raf = 0;
     const { cur } = this;
     if (!cur || !this.root.classList.contains('on')) return;
     const t0 = performance.now();
@@ -599,10 +610,12 @@ export class Work {
       this.drag.tick(dt);
       this.lastFrame = this.drag.gliding ? t : 0;
     }
+    this.paint.begin(this.frames.free);
     let again: boolean;
     if (this.player && this.playChart) {
       const { player, playChart, light } = this;
       const { view } = cur.open;
+      const before = this.playTime;
       const now = (this.playTime = player.time(t));
       view.rate = player.shownRate;
       light.look(playChart.notes, playChart.lanes, view.lineY, now, player.since, player.still, view.rate);
@@ -616,10 +629,11 @@ export class Work {
         return;
       }
       this.strip.draw();
-      this.showTime(now, t);
+      this.showTime();
       this.showStatus();
       again = !this.player.scrubbing || this.drag.gliding;
-      log.play.add(performance.now() - t0, t, this.moving && again);
+      this.paint.end();
+      log.play.add(performance.now() - t0, t, this.moving && again, this.frames.free, player.still ? NaN : (now - before) / (view.rate / RATE.one));
     } else {
       const { view } = cur.open;
       const step = cur.gestures.tick();
@@ -627,18 +641,31 @@ export class Work {
       this.lastFrame = again ? t : 0;
       again = cur.drawer.draw() || again;
       this.strip.draw();
-      this.showTime(view.view, t);
+      this.showTime();
       if (view.divIn(view.grid.sectionAt(view.view).index) !== this.shownDiv) this.showSnap();
-      log.edit.add(performance.now() - t0, t, this.moving);
+      this.paint.end();
+      log.edit.add(performance.now() - t0, t, this.moving, this.frames.free);
     }
     this.moving = again;
     if (again) this.invalidate();
   }
   private lastText = '';
-  private showTime(ms: number, t: number): void {
-    if (this.player && !this.player.scrubbing && t - this.textAt < 90 && t >= this.textAt) return;
-    this.textAt = t;
-    const text = `${clockText(ms + 0.001)}  ·  ${TEXT.measure}${this.cur!.open.measureAt(ms)}`;
+  /** At once if it was not written lately, else in a moment: the last one is always written. */
+  private showTime(): void {
+    if (this.textTimer) return;
+    const left = this.textAt + FRAMES.textMs - performance.now();
+    if (left > 0) {
+      this.textTimer = setTimeout(() => {
+        this.textTimer = undefined;
+        this.textAt = -Infinity;
+        this.showTime();
+      }, left);
+      return;
+    }
+    if (!this.cur) return;
+    this.textAt = performance.now();
+    const ms = this.now();
+    const text = `${clockText(ms + 0.001)}  ·  ${TEXT.measure}${this.cur.open.measureAt(ms)}`;
     if (text === this.lastText) return;
     this.lastText = text;
     $('where').lastElementChild!.textContent = text;
