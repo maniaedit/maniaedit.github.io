@@ -80,6 +80,11 @@ export const PLAY = {
   /** the song ends this long after its last sound or note, real ms */
   endMs: 700,
   tickTimerMs: 50,
+  /**
+   * A drag of the chart while it plays begins after so many px up or down within so long. Not after px that add up for
+   * minutes, as in a thumb that rests and creeps: the song stops for it, and that cannot be taken back as in EDIT.
+   */
+  drag: { startPx: 16, withinMs: 600, glideEndPx: 4 },
   /** playing starts this much before the line, so a note on it still sounds */
   startEarlyMs: 2,
   /** After the buttons changed places, a press this soon and this near is the second one of a double tap: it does nothing. */

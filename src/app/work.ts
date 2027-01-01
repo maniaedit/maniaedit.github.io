@@ -10,6 +10,7 @@ import { clamp, type EditView } from '../view/edit-view';
 import { Gestures } from '../view/gestures';
 import { HitLight } from '../view/hit-light';
 import { Paint } from '../view/paint';
+import { PlayDrag } from '../view/play-drag';
 import { type PlayChart, PlayDrawer } from '../view/play-draw';
 import { Strip } from '../view/strip';
 import { audio, soundType } from './audio';
@@ -35,6 +36,19 @@ export class Work {
   private readonly playDrawer = new PlayDrawer(this.paint);
   private readonly light = new HitLight(this.paint);
   private readonly strip: Strip;
+  /** a finger on the chart while it plays */
+  private readonly drag = new PlayDrag({
+    may: () => !this.strip.busy,
+    start: () => {
+      this.player!.scrubStart();
+      this.player!.scrub(this.playTime); // what was drawn last, not where the clock has got to since
+    },
+    move: px => this.dragBy(px),
+    end: () => {
+      this.player?.scrubEnd();
+      this.invalidate();
+    },
+  });
   cur: Current | null = null;
   player: Player | null = null;
   /** PLAY's, in hundredths. It lasts until the page is closed and is in no file. */
@@ -65,8 +79,10 @@ export class Work {
     this.strip = new Strip($<HTMLCanvasElement>('strip'), {
       may: () => this.player !== null || !this.cur?.gestures.dragging,
       start: () => {
-        if (this.player) this.player.scrubStart();
-        else if (this.cur) {
+        if (this.player) {
+          this.drag.giveWay();
+          this.player.scrubStart();
+        } else if (this.cur) {
           this.cur.gestures.cancelAll();
           this.cur.open.view.held = true;
         }
@@ -256,31 +272,55 @@ export class Work {
     this.on.edited();
   }
 
-  // ---- touches on the chart: only EDIT listens ----
+  // ---- touches on the chart: EDIT's gestures, or the drag through the song while it plays ----
+  /** The picture goes down by so many px: in time without SV, by SV with it. False at either end of the song. */
+  private dragBy(px: number): boolean {
+    const { view, endTime } = this.cur!.open;
+    const at = this.playTime;
+    const to = prefs.sv ? this.playDrawer.timeAfter(this.playChart!, at, px, this.scrollSpeed(view), view.lineY) : at + px / view.pxPerMs;
+    this.playTime = clamp(to, view.from, Math.max(at, Math.min(view.to, endTime))); // not into the empty rows where PLAY is over
+    this.player!.scrub(this.playTime);
+    this.invalidate();
+    return this.playTime === to;
+  }
   private canvasTouches(): void {
     const cv = this.paint.canvas;
     const info = (e: PointerEvent): { id: number; x: number; y: number; t: number } => {
       const r = cv.getBoundingClientRect();
       return { id: e.pointerId, x: e.clientX - r.left, y: e.clientY - r.top, t: eventTime(e) };
     };
-    cv.addEventListener('pointerdown', e => {
+    const land = (e: PointerEvent): void => {
       e.preventDefault();
-      if (this.player || this.starting || !this.cur) return;
+      if (this.starting || !this.cur) return;
       if (eventTime(e) < this.chartQuiet || this.unheard.size) return void this.unheard.add(e.pointerId);
       try {
         cv.setPointerCapture(e.pointerId);
       } catch { /* the finger is already gone */ }
-      this.cur.gestures.down(info(e));
+      if (this.player) this.drag.down(info(e));
+      else this.cur.gestures.down(info(e));
+    };
+    cv.addEventListener('pointerdown', land);
+    // The browser gives a thick thumb on the lowest px of the chart to the button below: a swipe up from there is a drag.
+    this.root.querySelector<HTMLElement>('footer.playing')!.addEventListener('pointerdown', e => {
+      if (!this.player || e.clientY >= cv.getBoundingClientRect().bottom) return;
+      e.stopPropagation();
+      land(e);
+    }, true);
+    cv.addEventListener('pointermove', e => {
+      this.drag.move(info(e));
+      this.cur?.gestures.move(info(e));
     });
-    cv.addEventListener('pointermove', e => this.cur?.gestures.move(info(e)));
     for (const type of ['pointerup', 'pointercancel'] as const)
       cv.addEventListener(type, e => {
+        this.drag.up(e.pointerId, type === 'pointercancel');
+        if (this.drag.gliding) this.invalidate();
         this.cur?.gestures.up(e.pointerId, info(e).t, type === 'pointercancel');
         this.showMarks();
       });
     for (const type of ['pointerup', 'pointercancel'] as const) document.addEventListener(type, e => this.unheard.delete(e.pointerId), true);
     addEventListener('blur', () => {
       this.unheard.clear();
+      this.drag.letGo();
       this.cur?.gestures.cancelAll();
     });
   }
@@ -506,6 +546,7 @@ export class Work {
     const { player, cur } = this;
     if (!player || !cur) return;
     this.strip.release();
+    this.drag.drop();
     player.stop();
     this.player = null;
     this.playChart = null;
@@ -553,6 +594,11 @@ export class Work {
     const { cur } = this;
     if (!cur || !this.root.classList.contains('on')) return;
     const t0 = performance.now();
+    const dt = this.lastFrame && t - this.lastFrame < 100 ? (t - this.lastFrame) / 1000 : 1 / 60;
+    if (this.player) {
+      this.drag.tick(dt);
+      this.lastFrame = this.drag.gliding ? t : 0;
+    }
     let again: boolean;
     if (this.player && this.playChart) {
       const { player, playChart, light } = this;
@@ -572,11 +618,10 @@ export class Work {
       this.strip.draw();
       this.showTime(now, t);
       this.showStatus();
-      again = !this.player.scrubbing;
+      again = !this.player.scrubbing || this.drag.gliding;
       log.play.add(performance.now() - t0, t, this.moving && again);
     } else {
       const { view } = cur.open;
-      const dt = this.lastFrame && t - this.lastFrame < 100 ? (t - this.lastFrame) / 1000 : 1 / 60;
       const step = cur.gestures.tick();
       again = view.advance(dt) || step;
       this.lastFrame = again ? t : 0;
@@ -591,7 +636,7 @@ export class Work {
   }
   private lastText = '';
   private showTime(ms: number, t: number): void {
-    if (this.player && t - this.textAt < 90 && t >= this.textAt) return;
+    if (this.player && !this.player.scrubbing && t - this.textAt < 90 && t >= this.textAt) return;
     this.textAt = t;
     const text = `${clockText(ms + 0.001)}  ·  ${TEXT.measure}${this.cur!.open.measureAt(ms)}`;
     if (text === this.lastText) return;

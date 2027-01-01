@@ -71,6 +71,11 @@ export class PlayDrawer {
     return chart.scroll.visibleRange(now, (lineY + morePx) * perPx, (this.p.H - lineY + morePx) * perPx);
   }
 
+  /** The time on the line once the picture at `now` has gone down by so many px. */
+  timeAfter(chart: PlayChart, now: number, px: number, speed: number, lineY: number): number {
+    return chart.scroll.timeAt(chart.scroll.positionAt(now) + (px * scrollTimeRange(speed)) / lineY);
+  }
+
   /** `next`: notes from here on are still to come. That is `now`, or the start while the picture waits for the sound. */
   draw(chart: PlayChart, now: number, next: number, speed: number, lineY: number, light: HitLight): void {
     const { p } = this;
