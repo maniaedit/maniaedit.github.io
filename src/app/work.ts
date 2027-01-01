@@ -299,7 +299,7 @@ export class Work {
     if (!this.cur || this.player) return;
     const { open, gestures } = this.cur;
     const { select } = gestures;
-    gestures.cancelAll(); // the other thumb may still hold the corner: it stays where it is
+    gestures.finish();
     if (!select.can[tool]) return;
     const change = select[tool]();
     audio.tone(!change ? 'step' : change.added.length ? 'add' : 'del');
@@ -307,8 +307,8 @@ export class Work {
       buzz(EDIT.vibrate.edit);
       this.afterEdit();
     }
-    if (tool === 'copy' || tool === 'paste') select.showGhost();
-    else if (change) this.reveal(change, open.view); // it may have been scrolled away since it was selected
+    // it may have been scrolled away since it was selected; where PASTE goes on is on the strip, and the chart stays where it is
+    if (change && tool !== 'paste') this.reveal(change, open.view);
     this.showTools();
     this.invalidate();
   }
@@ -451,6 +451,7 @@ export class Work {
         return { from: v.timeAtY(v.H), to: v.timeAtY(0) };
       },
       now: () => (this.player ? this.now() : open.view.view),
+      mark: () => (this.player ? null : gestures.select.span),
     };
     $('where').firstElementChild!.textContent = song.nameOf(index) || '—';
     $('lock').textContent = open.editable ? '' : TEXT.viewOnly;

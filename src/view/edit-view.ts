@@ -343,18 +343,6 @@ export class EditView {
     const y = this.yOf(time);
     return y >= -half && y <= this.H + half;
   }
-  /**
-   * A stretch comes into sight, as much of it as fits above the middle of the chart: what stands before it stays in
-   * sight below. Nothing moves when it is there already.
-   */
-  showSpan(from: number, to: number): void {
-    const low = this.yOf(from);
-    const high = this.yOf(to);
-    const want = Math.min(EDIT.insetPx + low - high, this.H / 2);
-    if (low <= this.H && (high >= 0 || low >= want - 1)) return;
-    this.step = null;
-    this.settle(this.view + (want - low) / this.pxPerMs);
-  }
   /** Shows one of several places: none when one is in sight already, else the nearest. */
   revealOne(times: readonly number[]): void {
     if (times.length === 0 || times.some(t => this.inSight(t))) return;

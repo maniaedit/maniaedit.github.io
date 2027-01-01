@@ -1,4 +1,4 @@
-// SELECT: dragging over cells, copy, paste, mirror, delete. Usage: node e2e/select.mjs [part of a name]
+// SELECT: holding and dragging over cells, scrolling, copy, paste, mirror, delete. Usage: node e2e/select.mjs [part of a name]
 import path from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { clickWav, closeCore, core, packed, TMP } from './fixtures.mjs';
@@ -21,16 +21,24 @@ const run = (name, opts, fn) => jobs.push(() => test(name, async () => {
   const c = await open(browser, { height: 694, dpr: 2, host: 'saves', ...opts }); await openFile(c.page, file); await openChart(c.page, opts.nth ?? 0);
   await fn(c, hand(c)); assert.deepStrictEqual(c.errors, [], 'console errors'); assert.deepStrictEqual(c.requests, [], 'network requests'); await c.context.close();
 }));
+/** The wait of a hold, and a little more. */
+const HOLD = 260;
 /** What a person does, counted. */
 const hand = ({ page, T }) => {
   const n = { taps: 0, drags: 0 }, tool = async name => { n.taps++; await T.tapEl(name === 'select' ? '#select' : `[data-tool=${name}]`); };
   const look = () => page.evaluate(() => { const w = window.__app.work, v = w.cur.open.view, s = w.cur.gestures.select, c = s.cells, text = l => l.map(n => `${n.col}:${n.time}${n.end === null ? '' : '-' + n.end}`).sort();
     return { on: s.on, cells: c && [c.left, c.right, c.low.time, c.high.time], ghost: s.ghost && [s.ghost.lane, v.grid.placeOf(s.ghost.beat).time], marked: text(s.notes), plan: s.plan && { add: text(s.plan.add), out: text(s.plan.out) }, left: s.left && text(s.left.notes), dragging: s.dragging, can: Object.entries(s.can).filter(e => e[1]).map(e => e[0]).join(' '),
       enabled: [...document.querySelectorAll('#tools button')].filter(b => !b.disabled).map(b => b.dataset.tool).join(' ') }; });
-  /** From a cell to a cell, both in sight; `hold` leaves the finger there. */
-  const drag = async ([a, t0], [b, t1], hold = false) => { n.drags++; const g = await T.geo(); await T.down(1, g.x(a), g.y(t0) + 5); await sleep(60); await T.glide(1, g.x(a), g.y(t0) + 5, g.x(b), g.y(t1) + 5, 10); await sleep(300); if (!hold) { await T.up(1); await sleep(40); } };
+  /** A hold, and from a cell to a cell, both in sight; `hold` leaves the finger there. */
+  const drag = async ([a, t0], [b, t1], hold = false) => { n.drags++; const g = await T.geo(); await T.down(1, g.x(a), g.y(t0) + 5); await sleep(HOLD); await T.glide(1, g.x(a), g.y(t0) + 5, g.x(b), g.y(t1) + 5, 10); await sleep(300); if (!hold) { await T.up(1); await sleep(40); } };
   const tap = async (lane, time) => { n.taps++; await T.tapAt(lane, time); };
-  return { n, tool, look, drag, tap };
+  /** One finger that moves at once: the chart by so many px. */
+  const scroll = async (px, x = 300) => { const { G } = await T.geo(), y = G.top + G.H / 2 - px / 2; await T.drag(x, y, x, y + px, 8, 5); return T.settle(); };
+  /** The pink on the strip: from and to in px of the page, and the height; and where a stretch of the song lies there. */
+  const strip = span => page.evaluate(span => { const w = window.__app.work, cv = document.getElementById('strip'), k = cv.width / cv.clientWidth, d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let x0 = Infinity, x1 = -1, y0 = Infinity, y1 = -1; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 255) < 3 && Math.abs(d[i + 1] - 102) < 3 && Math.abs(d[i + 2] - 171) < 3) { const p = i / 4, x = p % cv.width, y = Math.floor(p / cv.width); x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); } return x1 < 0 ? null : { is: [x0 / k, x1 / k], high: (y1 - y0) / k, want: span && span.map(t => w.strip.xOf(t)) }; }, span);
+  /** It is marked there, that stretch and no other, and at least 3 px wide. */
+  const marked = async (from, to) => { const m = await strip([from, to]); assert(m, 'marked on the strip'); assert(Math.abs(m.is[0] - m.want[0]) < 1 && Math.abs(m.is[1] - Math.max(m.want[1], m.want[0] + 3)) < 1, JSON.stringify(m)); assert(m.is[1] - m.is[0] > 2.4 && m.high > 20, JSON.stringify(m)); };
+  return { n, tool, look, drag, tap, scroll, strip, marked };
 };
 const pink = (page, box) => page.evaluate(box => { const cv = document.getElementById('cv'), k = cv.width / cv.clientWidth, [x, y, w, h] = (box ?? [0, 0, cv.clientWidth, cv.clientHeight]).map(v => Math.round(v * k)), d = cv.getContext('2d').getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 255) < 3 && Math.abs(d[i + 1] - 102) < 3 && Math.abs(d[i + 2] - 171) < 3) n++; return n; }, box);
 const place = (page, ids) => page.evaluate(ids => ids.map(id => { const r = document.querySelector(id).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(v => Math.round(v * 100) / 100); }), ids);
@@ -52,13 +60,35 @@ for (const [width, height, dpr] of [[384, 694, 2], [360, 640, 2], [320, 568, 2]]
   });
 run('a drag selects, live, and marks what begins there; a tap is one cell; nothing is written, and nothing is drawn at rest', {}, async ({ page, T }, h) => {
   const before = await T.notes(); await T.goTo(2600); await h.tool('select'); assert.strictEqual((await h.look()).enabled, '');
-  const g = await T.geo(); await T.down(1, g.x(1), g.y(2600) + 5); for (const [l, t] of [[1, 2800], [3, 3000], [5, 3200], [0, 2500]]) { await T.move(1, g.x(l), g.y(t) + 5); await sleep(40); assert.deepStrictEqual((await h.look()).cells, [Math.min(1, l), Math.max(1, l), Math.min(2600, t), Math.max(2600, t)]); }
+  const g = await T.geo(); await T.down(1, g.x(1), g.y(2600) + 5); await sleep(HOLD); assert.deepStrictEqual((await h.look()).cells, [1, 1, 2600, 2600], 'lit when the hold is complete'); for (const [l, t] of [[1, 2800], [3, 3000], [5, 3200], [0, 2500]]) { await T.move(1, g.x(l), g.y(t) + 5); await sleep(40); assert.deepStrictEqual((await h.look()).cells, [Math.min(1, l), Math.max(1, l), Math.min(2600, t), Math.max(2600, t)]); }
   await sleep(400); await T.up(1); await sleep(40); assert.deepStrictEqual((await h.look()).marked, ['0:2600', '1:2500']);
   // a long note is taken by its head: the one that only ends in there is not, the one that ends beyond is
   await T.goTo(3200); await h.drag([0, 3200], [6, 3900]); const s = await h.look(); assert.deepStrictEqual(s.marked, ['5:3800-4600']); assert.strictEqual(s.enabled, 'copy del flip'); assert(await pink(page) > 500);
   await h.tap(2, 3400); assert.deepStrictEqual((await h.look()).cells, [2, 2, 3400, 3400]); assert.deepStrictEqual(await T.notes(), before); assert.strictEqual((await T.settle()).time, 3200);
   await sleep(300); const drawn = () => page.evaluate(async () => { const w = window.__app.work, f = w.frame; let n = 0; w.frame = t => { n++; f.call(w, t); }; await new Promise(r => setTimeout(r, 500)); delete w.frame; return n; });
   assert.strictEqual(await drawn(), 0); await h.drag([0, 3200], [6, 3900]); await h.tool('copy'); await sleep(700); assert.strictEqual(await drawn(), 0, 'nor with a ghost');
+});
+run('a finger that moves at once scrolls, flings and stops the chart; what is selected and the ghost stay, and the strip shows where', {}, async ({ page, T }, h) => {
+  const before = await T.notes(); await T.goTo(5000); await h.tool('select'); assert.strictEqual(await h.strip(), null); await h.drag([0, 5300], [3, 5500]); await h.marked(5250, 5550);
+  const far = await h.scroll(300); assert(far.time > 5500, `${far.time}`); let s = await h.look(); assert.deepStrictEqual(s.cells, [0, 3, 5300, 5500]); await h.marked(5250, 5550);
+  // a fling goes on by itself, and a touch stops it without a tap
+  const { G } = await T.geo(); await T.down(5, 300, G.top + 100); await T.glide(5, 300, G.top + 100, 300, G.top + 320, 6); await T.up(5); const a = (await T.state()).time; await sleep(80); const b = (await T.state()).time; assert(b > a + 100, `${a} ${b}`); await T.tap(300, G.top + 200); const c = (await T.settle()).time; await sleep(200); assert.strictEqual((await T.state()).time, c); assert.deepStrictEqual((await h.look()).cells, [0, 3, 5300, 5500]);
+  // COPY from out there: the chart stays, the ghost is behind what was copied, and the strip says so. PASTE too, again and again
+  const shown = (await T.state()).time; await h.tool('copy'); s = await h.look(); assert.deepStrictEqual(s.ghost, [0, 5600]); await h.marked(5550, 5850); for (let i = 1; i < 4; i++) { await h.tool('paste'); await sleep(60); assert.deepStrictEqual((await h.look()).ghost, [0, 5600 + i * 300]); await h.marked(5550 + i * 300, 5850 + i * 300); }
+  await sleep(300); assert.strictEqual((await T.state()).time, shown); assert.strictEqual((await T.notes()).length, before.length + 3); await h.scroll(-200); await T.pinch([120, 300], [250, 260], [90, 340], [280, 220]); await T.settle(); assert.deepStrictEqual((await h.look()).ghost, [0, 6500]); assert.strictEqual((await T.notes()).length, before.length + 3);
+  // one thumb scrolls, the other one presses PASTE: the chart does not move by itself, and goes on under the finger
+  await T.goTo(6000); const P = await page.locator('[data-tool=paste]').boundingBox(), y = G.top + 100, n = (await T.notes()).length; await T.down(5, 300, y); await T.glide(5, 300, y, 300, y + 60, 6); await sleep(80); const mid = (await T.state()).time; assert(mid % 100 > 1, `${mid}`); await T.tap(P.x + 20, P.y + 20, 30, 6); await sleep(150);
+  assert.strictEqual((await T.state()).time, mid); assert.strictEqual((await T.notes()).length, n + 1); const z = await T.state(); await T.glide(5, 300, y + 60, 300, y + 120, 6); await sleep(80); assert(Math.abs(((await T.state()).time - mid) * z.ppb / z.beat - 60) < 1); await T.up(5); await T.settle(); await T.tapEl('#undo'); await T.settle();
+  // UNDO still shows what it changed
+  await T.goTo(20000); await T.tapEl('#undo'); assert((await T.settle()).time < 8000); assert.deepStrictEqual((await h.look()).ghost, [0, 6200]); await h.marked(6150, 6450);
+  await T.tapEl('#play'); await T.playing(); assert.strictEqual(await h.strip(), null); await T.tapEl('#stopBack'); await sleep(450); await h.marked(6150, 6450); await h.tool('select'); await sleep(60); assert.strictEqual(await h.strip(), null);
+});
+run('hold: a ring, then one cell, also with something copied; a thumb that rests changes nothing', {}, async ({ page, T }, h) => {
+  await T.goTo(2600); await h.tool('select'); await h.drag([0, 2600], [6, 2900]); await h.tool('copy'); const g = await T.geo(), hold = async ms => { await T.down(1, g.x(2), g.y(2733) + 5); await sleep(ms); await T.up(1); await sleep(50); };
+  await hold(30); assert.deepStrictEqual((await h.look()).ghost, [0, 2700]); await hold(400); let s = await h.look(); assert.deepStrictEqual([s.ghost, s.cells, s.marked, s.enabled], [null, [2, 2, 2700, 2700], ['2:2733'], 'copy paste del']); await hold(1700); assert.deepStrictEqual((await h.look()).cells, [2, 2, 2700, 2700]);
+  await h.tap(0, 3000); const { ghost } = await h.look(); await T.down(1, g.x(5), g.y(2900) + 5); await sleep(400); assert.strictEqual((await h.look()).ghost, null); await sleep(1300); assert.deepStrictEqual((await h.look()).ghost, ghost, 'and it is back before the thumb lifts'); await T.up(1); assert.deepStrictEqual((await h.look()).ghost, ghost);
+  // the other thumb presses a button while this one still holds: what is lit counts
+  await T.down(1, g.x(4), g.y(2866) + 5); await sleep(300); const b = await page.locator('[data-tool=copy]').boundingBox(); await T.down(2, b.x + 20, b.y + 20); await sleep(40); await T.up(2); await T.up(1); s = await h.look(); assert.deepStrictEqual([s.cells, s.ghost], [[4, 4, 2900, 2900], [4, 3000]]);
 });
 run('near the edge the chart goes on by itself, evenly, and stops at once', {}, async ({ page, T }, h) => {
   await T.goTo(5000); await h.tool('select'); await h.drag([1, 5000], [3, 5300], true); const { G, s: { ppb, beat } } = await T.geo(), X = G.left + 3.5 * G.laneW, px = ppb / beat;
@@ -133,14 +163,14 @@ for (const [nth, keys] of [[1, 4], [2, 10]])
   });
 for (const zoom of [176, 44])
   run(`(a) four measures mirrored behind themselves, ${zoom} px a beat`, {}, async ({ page, T }, h) => {
-    await page.evaluate(z => { window.__app.work.cur.open.view.ppb = z; }, zoom); await T.goTo(1000); const t0 = Date.now(); await h.tool('select'); let g = await T.geo(); const X = g.x(6); h.n.drags++; await T.down(1, g.x(0), g.y(1000) + 5); await T.glide(1, g.x(0), g.y(1000) + 5, X, g.G.top + 70); await T.move(1, X, g.G.top - 25);
+    await page.evaluate(z => { window.__app.work.cur.open.view.ppb = z; }, zoom); await T.goTo(1000); const t0 = Date.now(); await h.tool('select'); let g = await T.geo(); const X = g.x(6); h.n.drags++; await T.down(1, g.x(0), g.y(1000) + 5); await sleep(HOLD); await T.glide(1, g.x(0), g.y(1000) + 5, X, g.G.top + 70); await T.move(1, X, g.G.top - 25);
     for (;;) { g = await T.geo(); if (g.y(7300) > g.G.top + 70) break; await sleep(4); } await T.move(1, X, g.y(7300) + 5); await sleep(60); g = await T.geo(); await T.move(1, X, g.y(7300) + 5); await sleep(200); await T.up(1); await sleep(40);
     assert.deepStrictEqual((await h.look()).cells, [0, 6, 1000, 7300]); const src = (await h.look()).marked; await h.tool('copy'); await h.tool('flip'); await h.tool('paste'); const ms = Date.now() - t0, now = await T.notes(); for (const n of src) { const [l, t, e] = n.split(/[:-]/).map(Number); const [a, b] = [t, e || NaN].map(v => v + 6400); assert(now.includes(`${6 - l}:${a}${e ? '-' + b : ''}`) || now.some(m => m.startsWith(`${6 - l}:`) && Math.abs(+m.split(/[:-]/)[1] - a) <= 1), n); }
     assert.deepStrictEqual(h.n, { taps: 4, drags: 1 }); console.log(`       ${h.n.taps} taps, ${h.n.drags} drag, ${(ms / 1000).toFixed(1)} s without a person's pauses`);
   });
-run('(b) one beat seven times over: the chart goes along', {}, async ({ T }, h) => {
-  await T.goTo(5000); await T.tapAt(2, 5000); await T.tapAt(4, 5100); await T.tapAt(1, 5200); await T.tapAt(5, 5300); await h.tool('select'); await h.drag([0, 5000], [6, 5300]); await h.tool('copy');
-  for (let i = 0; i < 7; i++) { await h.tool('paste'); await sleep(450); const { ghost } = await h.look(), g = await T.geo(); assert.strictEqual(ghost[1], 5800 + i * 400); assert(g.y(ghost[1]) < g.G.top + g.G.H && g.y(ghost[1] + 350) > g.G.top, `ghost ${i} is in sight`); }
+run('(b) one beat seven times over: the chart stays, the strip goes along', {}, async ({ T }, h) => {
+  await T.goTo(5000); await T.tapAt(2, 5000); await T.tapAt(4, 5100); await T.tapAt(1, 5200); await T.tapAt(5, 5300); await h.tool('select'); await h.drag([0, 5000], [6, 5300]); const { time } = await T.state(); await h.tool('copy');
+  for (let i = 0; i < 7; i++) { await h.tool('paste'); await sleep(100); assert.strictEqual((await h.look()).ghost[1], 5800 + i * 400); await h.marked(5750 + i * 400, 6150 + i * 400); } assert.strictEqual((await T.state()).time, time);
   const now = await T.notes(); for (const t of range(5000, 7800, 400)) assert([`2:${t}`, `4:${t + 100}`, `1:${t + 200}`, `5:${t + 300}`].every(n => now.includes(n)), `${t}`); assert.deepStrictEqual(h.n, { taps: 9, drags: 1 }); console.log(`       ${h.n.taps} taps, ${h.n.drags} drag`);
 });
 run('(c) one 1/4 row of two lanes, elsewhere', {}, async ({ T }, h) => {

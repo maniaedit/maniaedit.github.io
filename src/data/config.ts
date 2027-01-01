@@ -39,7 +39,7 @@ export const EDIT = {
   pinchTogetherMs: 250, // landed this close together, one of them may stand still; else both must move beyond slopPx
   pinchEaseMs: 80, // the first px, which went by before the pinch was sure, are caught up with in this time
 
-  // --- long note: press, wait, drag up ---
+  // --- long note: press, wait, drag up. With SELECT on the same wait, then a rectangle ---
   ringFromMs: 120,
   holdWaitMs: 200,
   settlePx: 4, // a thumb still settling sideways starts the wait again with every so many px
@@ -52,7 +52,7 @@ export const EDIT = {
   notePadX: 3,
   /** no new note this close (ms) to another one in its lane, however far the chart is zoomed in */
   minGapMs: 8,
-  /** what a button or UNDO brings into sight comes this far in from the edge */
+  /** what FLIP, DEL or UNDO brings into sight comes this far in from the edge */
   insetPx: 66,
   echoAbovePx: 44,
   chipSidePx: 56,
@@ -71,8 +71,6 @@ export const EDIT = {
     middle: 1 / 3,
     /** the corner goes to the next cell once the finger is this far in it */
     hystPx: 3,
-    /** a finger that has rested draws after more than so many px within so long, as PLAY.drag */
-    rested: { startPx: 16, withinMs: 600 },
     /** a finger this close to the top or bottom edge scrolls, by so many px a second: `fast` once it is `deep` px further on, beyond the chart. A page later than `lateMs` does not catch up */
     edge: { px: 30, deep: 60, slow: 120, fast: 1800, lateMs: 100 },
     /** what FLIP left out is shown for so long */
@@ -189,6 +187,8 @@ export const SLIDER = { slopPx: 6, flat: 1 } as const;
 /** The strip for jumping. Nothing starts within edgePx of the screen's sides: that is Android's back gesture. */
 export const STRIP = {
   height: 44, edgePx: 32, barTop: 8, barBottom: 8, bucketPx: 3,
+  /** the stretch that SELECT is at work on is at least this wide */
+  markPx: 3,
   /** the lowest px do nothing: a thumb that aims at the top row of the chart lands there now and then */
   inertPx: 10,
 } as const;

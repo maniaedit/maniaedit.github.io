@@ -1,7 +1,6 @@
 /**
- * SELECT: one finger draws a rectangle of cells, as in a spreadsheet, and the buttons copy, paste, mirror and delete.
- * What is selected, where the next paste goes, and what the one finger that selects does. Which finger that is, and
- * everything else fingers do, is in gestures.ts. No DOM.
+ * SELECT: a finger that was held draws a rectangle of cells, as in a spreadsheet, and the buttons copy, paste, mirror
+ * and delete. What is selected, and where the next paste goes. What the fingers mean is in gestures.ts. No DOM.
  */
 import type { Note } from '../core/types';
 import type { Changed, Tick } from '../core/time';
@@ -18,16 +17,14 @@ interface Corners {
   still: Cell;
   moved: Cell;
 }
-interface Press {
-  cell: Cell;
-  /** moving, it moves a corner of what was selected: the rectangle then, and how far the corner's cell is from the finger */
-  grip: { corners: Corners; dx: number; dy: number } | null;
-  /** lifted without moving it means nothing: it has rested too long, or it was there to stop the chart */
-  mute: boolean;
-  /** where it was lately */
-  path: { t: number; x: number; y: number }[];
-  /** what the finger replaces; it comes back if the finger turns out to mean something else */
-  before: { corners: Corners | null; ghost: Spot | null };
+/** A finger on a handle: the corner it moves, and how far that corner's cell is from the finger. */
+export interface Grip {
+  corners: Corners;
+  dx: number;
+  dy: number;
+}
+interface Drag {
+  grip: Grip | null;
   y: number;
   /** how far from the top and the bottom edge the chart scrolls: a finger that landed there has to push on first */
   room: { top: number; bottom: number };
@@ -47,9 +44,10 @@ export class Select {
   ghost: Spot | null = null;
   /** what is selected, or where the clip under the ghost was copied */
   private corners: Corners | null = null;
-  private press: Press | null = null;
-  /** since when the finger draws */
-  private since: number | null = null;
+  /** the finger that draws */
+  private drag: Drag | null = null;
+  /** while a finger only holds a cell: what that replaced */
+  private before: { corners: Corners | null; ghost: Spot | null } | null = null;
   /** first note of each paste and where it went, so that UNDO and REDO take the ghost along */
   private readonly pasted = new Map<number, Spot>();
   /** the last FLIP left notes out: pressed again right after, for the same cells, it brings them back */
@@ -61,7 +59,7 @@ export class Select {
 
   // ---- what is there ----
   get dragging(): boolean {
-    return this.since !== null;
+    return this.drag !== null;
   }
   get cells(): Cells | null {
     return this.corners && this.cellsOf(this.corners);
@@ -84,17 +82,17 @@ export class Select {
     return clip && ghost && this.planOf(clip, ghost, v.chart.revision, v.from, v.to);
   }
   private readonly planOf = kept((clip: Clip, ghost: Spot, _revision: number, _from: number, _to: number) => planPaste(this.v, clip, ghost));
-  /** The cell under a finger that may still be a tap. */
-  get touched(): Cells | null {
-    const { press } = this;
-    return press && !press.mute && !this.dragging ? this.cellsOf({ still: press.cell, moved: press.cell }) : null;
-  }
   /** The edges of the ghost: lanes, and ms. */
   get box(): { left: number; right: number; from: number; to: number } | null {
     const { clip, ghost, v } = this;
     if (!clip || !ghost) return null;
     const low = ghost.beat - clip.half;
     return { left: ghost.lane, right: ghost.lane + clip.width - 1, from: v.grid.placeOf(low).exact, to: v.grid.placeOf(low + clip.beats).exact };
+  }
+
+  /** Where PASTE writes, else what is selected, ms. */
+  get span(): { from: number; to: number } | null {
+    return this.box ?? (this.cells && spanOf(this.v, this.cells));
   }
 
   get can(): { copy: boolean; paste: boolean; flip: boolean; del: boolean } {
@@ -120,7 +118,7 @@ export class Select {
     this.forget();
   }
   private forget(): void {
-    this.corners = this.ghost = this.press = this.since = this.left = null;
+    this.corners = this.ghost = this.drag = this.before = this.left = null;
   }
   /** The ghost stands right behind what was copied. */
   copy(): void {
@@ -144,11 +142,6 @@ export class Select {
   private goTo(ghost: Spot): void {
     this.ghost = ghost;
     this.corners = null;
-  }
-  /** The next place comes into sight. */
-  showGhost(): void {
-    const { v, ghost, box } = this;
-    if (ghost && box) v.showSpan(v.grid.placeOf(ghost.beat).exact, box.to);
   }
   private after(spot: Spot): Spot {
     return { beat: spot.beat + this.clip!.beats, lane: spot.lane };
@@ -181,7 +174,8 @@ export class Select {
     const [came, went] = forward ? [change.added, change.removed] : [change.removed, change.added];
     const first = came[0]?.id ?? -1;
     const spot = this.pasted.get(first);
-    if (spot && this.ghost && !went.some(n => n.id === first)) this.ghost = forward ? this.after(spot) : spot; // else it was a FLIP of them
+    const at = this.before ?? this;
+    if (spot && at.ghost && !went.some(n => n.id === first)) at.ghost = forward ? this.after(spot) : spot; // else it was a FLIP of them
   }
 
   // ---- the finger ----
@@ -203,8 +197,9 @@ export class Select {
    * The handle under a finger, the nearer one: each is felt some way around it, and at the edge of the screen further in.
    * The middle of a rectangle so small that they reach it stays free for a new one.
    */
-  private gripAt(x: number, y: number): Press['grip'] {
+  gripAt(x: number, touchY: number): Grip | null {
     const { cells, v } = this;
+    const y = touchY - EDIT.touchFixPx;
     const [low, high] = this.handles;
     if (!cells || !low || !high) return null;
     const half = S.touchPx / 2;
@@ -225,41 +220,26 @@ export class Select {
     return { corners, dx: v.laneCentre(corners.moved.lane) - x, dy: v.yOf(corners.moved.tick.exact) - y };
   }
 
-  land(x: number, y: number, mute: boolean): void {
-    const at = y - EDIT.touchFixPx;
-    const room = (px: number): number => Math.min(S.edge.px, px - EDIT.slopPx);
-    this.press = {
-      cell: this.cellAt(x, at), grip: this.gripAt(x, at), mute, y, path: [{ t: performance.now(), x, y }],
-      before: { corners: this.corners, ghost: this.ghost },
-      room: { top: room(y), bottom: room(this.v.H - y) },
-    };
-  }
-  /** It is here now, and was so far away at most. */
-  move(x: number, y: number, maxR: number): void {
-    const { press } = this;
-    if (press && !this.dragging && this.draws(press, x, y, maxR)) this.begin(press);
-    this.follow(x, y);
-  }
-  /** Did it move enough to draw? A ghost goes away for it, so that takes more; one that rests may creep for as long as it likes. */
-  private draws({ path, mute }: Press, x: number, y: number, maxR: number): boolean {
-    const t = performance.now();
-    path.push({ t, x, y });
-    while (path.length > 2 && t - path[1]!.t >= S.rested.withinMs) path.shift();
-    if (mute) return Math.hypot(x - path[0]!.x, y - path[0]!.y) > S.rested.startPx;
-    return maxR > (this.ghost ? EDIT.confirmPx : EDIT.slopPx);
-  }
-  private begin(press: Press): void {
-    this.since = performance.now();
+  /** A finger has held a cell long enough: that one is selected, unless the finger only rests. */
+  hold(lane: number, tick: Tick): void {
+    this.before = { corners: this.corners, ghost: this.ghost };
     this.ghost = null;
-    this.corners = press.grip?.corners ?? { still: press.cell, moved: press.cell };
+    this.one(lane, tick);
+  }
+  /** It moves now, having landed at this height: from the cell it held, or with a handle. */
+  begin(y: number, grip: Grip | null): void {
+    const room = (px: number): number => Math.min(S.edge.px, px - EDIT.slopPx);
+    this.drag = { grip, y, room: { top: room(y), bottom: room(this.v.H - y) } };
+    this.ghost = this.before = null;
+    if (grip) this.corners = grip.corners;
   }
   /** The corner goes to the cell the finger is on. Also called when the chart moved under it. */
   follow(x: number, y: number): void {
-    const { press, corners, v } = this;
-    if (!press || !corners || !this.dragging) return;
-    press.y = y;
-    if (y > S.edge.px && y < v.H - S.edge.px) press.room = { top: S.edge.px, bottom: S.edge.px };
-    const { grip } = press;
+    const { drag, corners, v } = this;
+    if (!drag || !corners) return;
+    drag.y = y;
+    if (y > S.edge.px && y < v.H - S.edge.px) drag.room = { top: S.edge.px, bottom: S.edge.px };
+    const { grip } = drag;
     const [px, py] = grip ? [x + grip.dx, y + grip.dy] : [x, y - EDIT.touchFixPx];
     const { lane, tick } = corners.moved;
     // on the border of two cells it does not flicker: it has to come a little way into the next one
@@ -270,43 +250,31 @@ export class Select {
   }
   /** px per second the chart goes down for a finger near the top edge, negative near the bottom one. */
   get edgeSpeed(): number {
-    const { press, v } = this;
-    if (!press || !this.dragging) return 0;
+    const { drag, v } = this;
+    if (!drag) return 0;
     const { deep, slow, fast } = S.edge;
-    const top = press.room.top - press.y;
-    const bottom = press.room.bottom - (v.H - press.y);
+    const top = drag.room.top - drag.y;
+    const bottom = drag.room.bottom - (v.H - drag.y);
     const into = Math.max(top, bottom);
     if (into <= 0) return 0;
     const speed = slow + (fast - slow) * Math.min(1, into / deep) ** 2;
     return top > bottom ? speed : -speed;
   }
-  /** It began to draw so lately that it may still be one of two that zoom. */
-  fresh(ms: number): boolean {
-    return this.since !== null && performance.now() - this.since <= ms;
-  }
-  get onHandle(): boolean {
-    return !!this.press?.grip;
-  }
-  /** It has rested long enough to be no tap. */
-  rest(): void {
-    if (this.press) this.press.mute = true;
-  }
   /** Lifted, or taken away by the phone: what is drawn is selected. */
   end(): void {
-    this.press = this.since = null;
+    this.drag = this.before = null;
   }
-  /** It was a tap, on one cell. What was copied stands there, for PASTE; with nothing copied yet the cell is selected. */
-  tap(): void {
-    const { press, clip } = this;
-    this.cancel();
-    if (!press || press.mute) return;
-    const { lane, tick } = press.cell;
-    if (clip) this.goTo(this.spotAt(clip, lane, tick));
-    else this.corners = { still: press.cell, moved: press.cell };
+  /** What was copied stands there, for PASTE; with nothing copied yet the cell is selected. */
+  tap(lane: number, tick: Tick): void {
+    if (this.clip) this.goTo(this.spotAt(this.clip, lane, tick));
+    else this.one(lane, tick);
   }
-  /** The finger meant something else: what was selected before it is selected again. */
+  private one(lane: number, tick: Tick): void {
+    this.corners = { still: { lane, tick }, moved: { lane, tick } };
+  }
+  /** The finger only rested, or meant something else: what was selected before is selected again. */
   cancel(): void {
-    if (this.press && this.dragging) ({ corners: this.corners, ghost: this.ghost } = this.press.before);
+    if (this.before) ({ corners: this.corners, ghost: this.ghost } = this.before);
     this.end();
   }
 }

@@ -2,8 +2,8 @@
 import { tickColor, type Tick } from '../core/time';
 import { COLOR, EDIT } from '../data/config';
 import { TEXT } from '../data/text.ko';
-import type { Gestures } from './gestures';
-import { type Cells, type Made, spanOf } from './clip';
+import type { Finger, Gestures } from './gestures';
+import { beatsOf, type Cells, type Made, spanOf } from './clip';
 import type { EditView } from './edit-view';
 import { type HitLight, laneColor } from './hit-light';
 import type { Look, Paint } from './paint';
@@ -75,7 +75,8 @@ export class EditDrawer {
     const { ctx } = p;
     const now = performance.now();
     const { W, H } = p;
-    const writers = g.writers().map(f => {
+    const select = !light && g.select.on ? g.select : null;
+    const writers = (select ? [] : g.writers()).map(f => {
       const plan = g.plan(f);
       return { f, plan, long: plan.type === 'add' && plan.rows > 0, a: g.ghostAlpha(f, now), row: v.grid.rowOf(plan.tick) };
     });
@@ -108,9 +109,9 @@ export class EditDrawer {
     const high = v.yOf(v.to) - pitch / 2;
     if (high > 0) p.rect(0, 0, W, high, COLOR.outside);
 
-    const select = !light && g.select.on ? g.select : null;
+    const touching = select ? g.writers().map(f => ({ f, cell: { left: f.lane, right: f.lane, low: f.tick!, high: f.tick! } })) : [];
     if (select?.cells && !select.ghost) this.cells(select.cells, { fill: COLOR.selectFill });
-    if (select?.touched) this.cells(select.touched, { fill: COLOR.selectFill });
+    for (const { f, cell } of touching) if (!f.armed && !f.grip) this.cells(cell, { fill: COLOR.selectFill });
 
     light?.beams();
     if (light?.moving) p.hLine(v.lineY, 2, COLOR.judge); // rows pass by: the line has to stand out from them
@@ -149,22 +150,23 @@ export class EditDrawer {
         : plan.type === 'none' ? p.pill('–', x, y, COLOR.grey, '#fff')
         : long ? p.pill(beatsText(this.beats(plan.start, plan.tick)), x, y, COLOR.long, COLOR.badgeText)
         : p.pill(String(plan.lane + 1), x, y, COLOR.badge, COLOR.badgeText);
-      const held = now - f.waitFrom; // the wait, made visible; a normal tap is over before it starts
-      if (f.armed || (g.canArm(f) && held >= EDIT.ringFromMs)) {
-        const part = f.armed ? 1 : Math.min(1, Math.max(0, (held - EDIT.ringFromMs) / (EDIT.holdWaitMs - EDIT.ringFromMs)));
-        p.ring(c.cx, c.cy, 21, 0, Math.PI * 2, 'rgba(255,255,255,0.16)', 3);
-        p.ring(c.cx, c.cy, 21, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2, long ? COLOR.long : COLOR.badge, 3);
-        if (part < 1) moving = true;
-      }
+      const part = this.waited(f, now);
+      if (part !== null) this.ring(c, part, long ? COLOR.long : COLOR.badge);
+      if (part !== null && part < 1) moving = true;
       ctx.globalAlpha = 1;
     }
-    if (select?.dragging) {
-      const f = [...g.fingers.values()].find(q => q.mode === 'select');
-      if (f) {
-        const { x, y } = this.above(f);
-        p.pill(beatsText(select.beats), x, y, COLOR.select, COLOR.badgeText);
-      }
+    // with SELECT it says how many beats are, or would be, selected
+    const chip = (f: Finger, beats: number): { cx: number; cy: number } => {
+      const { x, y } = this.above(f);
+      return p.pill(beatsText(beats), x, y, COLOR.select, COLOR.badgeText);
+    };
+    for (const { f, cell } of touching) {
+      const part = this.waited(f, now);
+      if (part === null) continue;
+      this.ring(chip(f, beatsOf(v, cell)), part, COLOR.select);
+      if (part < 1) moving = true;
     }
+    if (select) for (const f of g.fingers.values()) if (f.mode === 'select') chip(f, select.beats);
     // a touch that was swallowed says so
     if (g.miss) {
       const left = EDIT.missMs - (now - g.miss.t);
@@ -182,6 +184,17 @@ export class EditDrawer {
     return moving;
   }
   refusedAt = 0;
+
+  /** The wait of a finger that holds, made visible, 0 to 1. A normal tap is over before it starts. */
+  private waited(f: Finger, now: number): number | null {
+    if (f.armed) return 1;
+    const held = now - f.waitFrom;
+    return this.g.canArm(f) && held >= EDIT.ringFromMs ? Math.min(1, (held - EDIT.ringFromMs) / (EDIT.holdWaitMs - EDIT.ringFromMs)) : null;
+  }
+  private ring({ cx, cy }: { cx: number; cy: number }, part: number, color: string): void {
+    this.p.ring(cx, cy, 21, 0, Math.PI * 2, 'rgba(255,255,255,0.16)', 3);
+    this.p.ring(cx, cy, 21, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2, color, 3);
+  }
 
   /** Where the chip of a finger goes. */
   private above(f: { x: number; y: number }): { x: number; y: number } {

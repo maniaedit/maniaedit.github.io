@@ -13,6 +13,8 @@ export interface StripSource {
   /** times now on screen */
   range(): { from: number; to: number };
   now(): number;
+  /** where SELECT is at work */
+  mark(): { from: number; to: number } | null;
 }
 
 export class Strip {
@@ -113,12 +115,17 @@ export class Strip {
     const x0 = this.xOf(r.from);
     const x1 = Math.max(x0 + 3, this.xOf(r.to));
     const x = this.xOf(this.src.now());
-    const key = `${p.px(x0)} ${p.px(x1)} ${p.px(x)}`;
+    const mark = this.src.mark();
+    const m0 = mark && this.xOf(mark.from);
+    const m1 = mark && Math.max(m0! + STRIP.markPx, this.xOf(mark.to));
+    const key = [x0, x1, x, m0, m1].map(at => at && p.px(at)).join(' ');
     if (key === this.last) return;
     this.last = key;
     p.ctx.setTransform(1, 0, 0, 1, 0, 0);
     p.ctx.drawImage(this.base, 0, 0);
     p.rect(x0, STRIP.barTop - 3, x1 - x0, STRIP.height - STRIP.barTop - STRIP.barBottom + 6, COLOR.stripView);
     p.rect(x - 1, STRIP.barTop - 5, 2, STRIP.height - STRIP.barTop - STRIP.barBottom + 10, COLOR.stripLine);
+    // on top: the line is longer and still shows, and would hide most of 3 px
+    if (m0 && m1) p.rect(m0, STRIP.barTop, m1 - m0, STRIP.height - STRIP.barTop - STRIP.barBottom, COLOR.select);
   }
 }
