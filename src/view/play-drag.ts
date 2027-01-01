@@ -93,15 +93,15 @@ export class PlayDrag {
     for (const q of this.fingers.values()) restart(q);
     const speed = cancelled || Math.abs(p.y - p.y0) < EDIT.flingMinPx ? 0 : speedOf(p, now());
     if (Math.abs(speed) < EDIT.inertia.minFlingSpeed) this.on.end();
-    else this.left = speed * EDIT.inertia.tau;
+    else this.left = speed * EDIT.inertia.tau * PLAY.drag.glideTime;
   }
 
-  /** Once per frame: the glide. Slows down as in EDIT, but ends where it is, on a row or not. */
+  /** Once per frame: the glide. It starts as fast as in EDIT and stops in half the time, where it is, on a row or not. */
   tick(dt: number): void {
     if (this.left === null) return;
     const { settleTau, tau: long, tailPx } = EDIT.inertia;
-    const tau = settleTau + (long - settleTau) * Math.min(1, Math.abs(this.left) / tailPx);
-    const px = this.left * (1 - Math.exp(-dt / tau));
+    const tau = settleTau + (long - settleTau) * Math.min(1, Math.abs(this.left) / (tailPx * PLAY.drag.glideTime));
+    const px = this.left * (1 - Math.exp(-dt / (tau * PLAY.drag.glideTime)));
     this.left -= px;
     if (this.on.move(px) && Math.abs(this.left) > PLAY.drag.glideEndPx) return;
     this.left = null;

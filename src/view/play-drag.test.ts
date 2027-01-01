@@ -79,9 +79,9 @@ describe('a finger on the chart while it plays', () => {
     let frames = 0;
     for (; drag.gliding && frames < 500; frames++) drag.tick(1 / 60);
     expect(said).toEqual(['start', 'end']);
-    expect(px - from).toBeGreaterThan(380); // 2000 px/s for 0.2 s, less the last 4 px
-    expect(px - from).toBeLessThanOrEqual(400);
-    expect(frames).toBeLessThan(90);
+    expect(px - from).toBeGreaterThan(190); // 2000 px/s for 0.1 s, less the last 4 px
+    expect(px - from).toBeLessThanOrEqual(200);
+    expect(frames).toBeLessThan(27);
   });
   it('the glide ends at the end of the chart', () => {
     room = 120;
